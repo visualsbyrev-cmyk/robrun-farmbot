@@ -35,7 +35,7 @@ fallback (finding the safe from odd angles); everything else is fast OpenCV.
    ```
 3. **Ollama** (optional but recommended) with a vision model: `ollama pull qwen3.5:4b`.
    To use another model: `$env:ROBRUN_QWEN = "your-model:tag"`.
-4. **Game settings**: any **16:9** resolution, windowed or borderless (720p, 1080p, 1440p, 4K all work).
+4. **Game settings**: any **16:9** resolution, windowed or borderless (tested at 2560x1440; 1080p, 4K and 720p are handled the same way but untested).
    Check with `.venv\Scripts\python.exe wp.py shot`. For 16:10 / ultrawide, see "Other aspect ratios".
 5. In WindowPilot, allow **foreground input** (games ignore background input).
 
