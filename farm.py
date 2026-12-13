@@ -18,7 +18,9 @@ from mcp.client.streamable_http import streamable_http_client
 
 import hotkey
 import inventory
-from farm_bot import TOKEN, WP_URL, decode, detect, find_lamps, fmt
+import learned
+import minimap
+from farm_bot import TOKEN, WP_URL, compass_heading, decode, detect, find_lamps, fmt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE_W, BASE_H = 1430, 804  # detection frame size (16:9); see normalize()
@@ -27,10 +29,14 @@ AIM_TOL = 45            # px: icon this close to center counts as "facing it"
 COUNTS_PER_PX = 1.6     # mouse counts per screenshot pixel (measured 1.7 far .. 3.9 near; undershoot, loop corrects)
 SCAN_STEP = 700         # counts per turn while searching (~20 degrees)
 WALK_STEP = 0.45        # seconds of W per step
-COUNTS_PER_DEG = 36     # mouse counts per degree of camera turn (measured earlier)
+COUNTS_PER_DEG = 19.4   # mouse counts per degree of camera turn (measured: 700 counts = 36 deg on the minimap/compass)
+FULL_TURN = int(360 * COUNTS_PER_DEG)
 TOUR_TURNS = 12         # views per look-around in the tour (30 degrees each)
 TOUR_PX_COUNTS = 1.6    # counts per screen px when aiming at far lamps
 TOUR_TILT = 500         # mouse counts to tilt the camera up while touring (~14 degrees)
+HARVEST_GRACE = 1.5     # s to stay after Harvest greys out, until the reward lands
+SAFE_TILT = 350         # tilt up while searching for the safe (walls visible, not just floor)
+SAFE_HEADING = -45      # compass heading (deg east of north) toward the safe room
 
 
 class Bot:
@@ -42,6 +48,9 @@ class Bot:
         self.gain = COUNTS_PER_PX  # mouse counts per px of icon offset, learned while turning
         self.yaw = 0  # camera heading in mouse counts since start
         self.fx = 1.0  # screenshot px per 1430-wide detection px (1.0 unless the window is small)
+        self.h_ref, self.yaw_ref = None, 0  # last known compass heading and the yaw it was read at
+        self.trail = []  # recent minimap positions (for learning the route to the safe)
+        self.last_pos = None
 
     def _t(self, name, t0):
         self.times.setdefault(name, []).append((time.perf_counter() - t0) * 1000)
@@ -77,8 +86,15 @@ class Bot:
         self._t("detect", t0)
         self.n += 1
         t0 = time.perf_counter()
-        cv2.imwrite(os.path.join(self.log_dir, f"{self.n:03d}{tag}.jpg"), img)
+        cv2.imwrite(os.path.join(self.log_dir, f"{self.n:05d}{tag}.jpg"), img)
         self._t("save_frame", t0)
+        t0 = time.perf_counter()
+        p = self.position_quick(img)
+        if p is not None:
+            self.trail.append(p)
+            del self.trail[:-40]
+            self.last_pos = p
+        self._t("minimap", t0)
         return img, d
 
     def normalize(self, img):
@@ -133,6 +149,8 @@ class Bot:
         last_turn = 0          # turn we just made toward the icon (0 = last action wasn't an aim turn)
         aim_off = None         # icon offset when that turn was made (for learning the gain)
         target_cx = CENTER_X   # screen x of the table we're heading for
+        widths = []            # icon width after each walk step (should grow as we get closer)
+        detours = 0
         prev = None            # (cx, w) after the last walk, for stuck detection
         stuck = 0
         for step in range(max_steps):
@@ -148,7 +166,7 @@ class Bot:
                 last_turn = 0
                 continue
             if not icons:
-                if scans * SCAN_STEP >= 13000:  # ~360 degrees searched
+                if scans * SCAN_STEP >= FULL_TURN:  # ~360 degrees searched
                     print("  no target icon anywhere around")
                     return False
                 print(f"  [{step}] no {kind} icon in view, turning to search")
@@ -173,6 +191,11 @@ class Bot:
             # for a ready table, only its active (white) Harvest option counts as arrived,
             # so we don't stop at a growing table's menu on the way
             near_menu = bool(d["harvest_menu"] if kind == "ready" else d["table_menu"])
+            if kind == "ready" and d["harvest_menu"] and pick == "nearest":
+                # an active (white) Harvest means the table right in front of us is ready: done, even if
+                # the icon we were steering by belongs to another ready table
+                print(f"  [{step}] at a ready table (Harvest active)")
+                return True
             print(f"  [{step}] {kind} icon at x={cx} (off {off:+d}) size {w}px | arrived-menu: {near_menu}")
             if near_menu and abs(off) < 200 and (pick == "nearest" or walked):
                 print("  arrived")
@@ -206,6 +229,21 @@ class Bot:
                 stuck = 0
                 prev = None
                 continue
+            # blocked check: walking toward a table makes its icon grow; if the icon hasn't grown over the
+            # last few steps we're sliding along an obstacle (another table), so go around it
+            widths.append(w)
+            if len(widths) >= 5 and max(widths[-4:]) <= widths[-5]:
+                side = "a" if detours % 2 == 0 else "d"
+                if detours >= 2:
+                    print(f"  [{step}] still not getting closer: back up, then go around on the {side} side")
+                    await self.call("hold_key", keys="s", seconds=0.8)
+                else:
+                    print(f"  [{step}] not getting closer (icon stays {w}px): sidestep {side} around the obstacle")
+                await self.call("hold_key", keys=side, seconds=1.0 + 0.4 * detours)
+                detours += 1
+                widths.clear()
+                prev = None
+                continue
             await self.walk(WALK_STEP if w < 60 else 0.25)
             walked = True
             prev = (cx, w)
@@ -217,11 +255,15 @@ class Bot:
         from across the room. Look around, head for the farthest lamps in a direction not toured yet,
         walk under them checking for a ready icon each step. Returns True once a ready icon is in view."""
         # the farming camera looks down at the floor; lamps hang from the ceiling, so tilt up while touring
+        await self.return_home()
         await self.call("look", dx=0, dy=-TOUR_TILT, duration=0.3)
         try:
-            return await self._tour(legs, steps_per_leg)
+            found = await self._tour(legs, steps_per_leg)
         finally:
             await self.call("look", dx=0, dy=TOUR_TILT, duration=0.3)
+        if not found:
+            await self.return_home()
+        return found
 
     async def _tour(self, legs, steps_per_leg) -> bool:
         visited = []  # yaw (counts) of directions already toured
@@ -254,6 +296,10 @@ class Bot:
                 if d["ready"]:
                     print("  tour: ready icon came into view")
                     return True
+                p_now = self.position_quick(img)
+                if p_now is not None and not self.in_room(p_now):
+                    print(f"  tour: left the grow room at ({p_now[0]:.0f},{p_now[1]:.0f}), ending this leg")
+                    break
                 lamps = find_lamps(img)
                 no_lamps = 0 if lamps else no_lamps + 1
                 if no_lamps >= 2:
@@ -332,6 +378,9 @@ class Bot:
             if fired is None and d["table_menu"] and not d["harvest_menu"]:
                 fired = time.perf_counter() - t0
                 if early_exit and fired >= min_wait:
+                    # Harvest greys out ~1-2 s before the "+N Harvest Bag" reward lands (seen live):
+                    # stay put a moment so walking away can't cut the harvest short
+                    await asyncio.sleep(HARVEST_GRACE)
                     break
             await asyncio.sleep(0.7)
         took = time.perf_counter() - t0
@@ -393,7 +442,191 @@ class Bot:
         await asyncio.sleep(0.5)
         return moved
 
-    async def goto_safe(self, max_steps=45) -> bool:
+    async def face_heading(self, target_deg: float, tries: int = 8) -> bool:
+        """Turn until the HUD compass says we face target_deg (degrees east of north), closed loop."""
+        for _ in range(tries):
+            img, _ = await self.see("_compass")
+            h = compass_heading(img)
+            if h is None:  # N is more than ~95 degrees away: quarter turn toward it and look again
+                await self.turn(int(-90 * COUNTS_PER_DEG) if target_deg <= 0 else int(90 * COUNTS_PER_DEG))
+                continue
+            err = target_deg - h
+            if abs(err) < 8:
+                return True
+            await self.turn(int(err * COUNTS_PER_DEG))
+        return False
+
+    # ------------------------------------------------------------------ minimap navigation
+    def position_quick(self, img):
+        """Minimap position from one frame without turning (None if the heading is unknown)."""
+        h = self.heading_now(img)
+        return None if h is None else minimap.position(img, h)
+
+    def heading_now(self, img):
+        """Camera heading (deg east of north): compass if N is visible, else the minimap outline angle
+        (180-deg ambiguous) resolved with the heading tracked from our own turns."""
+        h = compass_heading(img)
+        est = None if self.h_ref is None else self.h_ref + (self.yaw - self.yaw_ref) / COUNTS_PER_DEG
+        o = minimap.outline(img)
+        if h is not None:
+            if o is not None:
+                learned.add_angle_sample(o[2], h, o[3], o[4])  # learns this base's minimap rotation
+        else:
+            if o is None or est is None:
+                return None
+            h = minimap.heading_from_outline(o[2], est)
+            if h is None:
+                return None
+        self.h_ref, self.yaw_ref = h, self.yaw
+        return h
+
+    async def locate(self, tag="_nav"):
+        """(img, heading, (east, north)) from one screenshot; turns 90 deg at a time until the heading is known."""
+        for _ in range(4):
+            img, d = await self.see(tag)
+            h = self.heading_now(img)
+            if h is not None:
+                return img, d, h, minimap.position(img, h)
+            await self.turn(int(90 * COUNTS_PER_DEG))
+        return img, d, None, None
+
+    async def face(self, bearing):
+        for _ in range(5):
+            img, d, h, p = await self.locate()
+            if h is None:
+                return img, d, h, p
+            err = ((bearing - h) + 180) % 360 - 180
+            if abs(err) < 10:
+                return img, d, h, p
+            await self.turn(int(err * COUNTS_PER_DEG))
+        return img, d, h, p
+
+    async def walk_to(self, target, tol=1.2, max_steps=30) -> bool:
+        """Walk to a minimap point (east, north), re-aiming every step; sidestep when the position stops changing."""
+        import math
+        hist = []
+        side = 0
+        for step in range(max_steps):
+            img, d, h, p = await self.locate()
+            if p is None:
+                print("  nav: can't read the minimap")
+                return False
+            de, dn = target[0] - p[0], target[1] - p[1]
+            dist = math.hypot(de, dn)
+            if dist <= tol:
+                return True
+            if inventory.safe_prompt(img):
+                return True
+            hist.append(p)
+            if len(hist) >= 4 and math.hypot(hist[-1][0] - hist[-4][0], hist[-1][1] - hist[-4][1]) < 0.6:
+                # go around: back off, sidestep clearly to one side, then push forward past the obstacle;
+                # same side twice (bigger each time) before trying the other side
+                k = "a" if (side // 2) % 2 == 0 else "d"
+                print(f"  nav: blocked at ({p[0]:.0f},{p[1]:.0f}), going around on the {k} side")
+                await self.call("hold_key", keys="s", seconds=0.5)
+                await self.call("hold_key", keys=k, seconds=1.0 + 0.5 * (side % 2) + 0.3 * (side // 2))
+                await self.call("hold_key", keys="w", seconds=0.8)
+                side += 1
+                hist.clear()
+                if side >= 6:
+                    return False
+                continue
+            bearing = math.degrees(math.atan2(de, dn))
+            err = ((bearing - h) + 180) % 360 - 180
+            if abs(err) > 12:
+                await self.turn(int(err * COUNTS_PER_DEG))
+            await self.walk(WALK_STEP if dist > 3 else 0.25)
+        return False
+
+    def in_room(self, p) -> bool:
+        box = learned.room_box()
+        if box is None or p is None:
+            return True  # room not learned yet: can't tell, don't intervene
+        x0, x1, y0, y1 = box
+        return x0 <= p[0] <= x1 and y0 <= p[1] <= y1
+
+    async def return_home(self) -> bool:
+        """If we've wandered out of the grow room (stairs, warehouse), walk back to its middle using the
+        minimap. The room and its middle are learned from where harvests happen (learned.py)."""
+        home = learned.home()
+        if home is None:
+            return True  # grow room not learned yet (needs a few harvests)
+        img, d, h, p = await self.locate()
+        if p is None or self.in_room(p):
+            return True
+        print(f"  home: outside the grow room at ({p[0]:.1f},{p[1]:.1f}), walking back")
+        ok = await self.walk_to(home, tol=1.5, max_steps=40)
+        print("  home: back in the grow room" if ok else "  home: couldn't get back")
+        return ok
+
+    async def goto_safe_map(self) -> bool:
+        """Walk to the safe using the minimap: via the doorway point, then the safe spot, then face west
+        until the LARGE SAFE prompt shows. Points measured from successful trips (minimap px)."""
+        sf = learned.safe()
+        if sf is None:
+            print("  nav: safe spot not learned yet, searching for it by sight")
+            return False
+        safe_pos, safe_facing = (sf[0], sf[1]), sf[2]
+        img, d, h, p = await self.locate()
+        if p is None:
+            print("  nav: no minimap position")
+            return False
+        import math
+        print(f"  nav: at ({p[0]:.1f},{p[1]:.1f}), heading {h:.0f}")
+        if math.hypot(p[0] - safe_pos[0], p[1] - safe_pos[1]) > 3:
+            for door in learned.safe_route():
+                if await self.walk_to(door):
+                    break
+                print(f"  nav: couldn't reach doorway point {door}, trying the next")
+        if not await self.walk_to(safe_pos, tol=1.0):
+            print("  nav: couldn't reach the safe spot")
+        for bearing in (safe_facing, safe_facing + 15, safe_facing - 15, safe_facing + 30, safe_facing - 30):
+            img, d, h, p = await self.face(bearing)
+            if inventory.safe_prompt(img) or inventory.safe_open(img):
+                return await self.open_safe_here()
+            await self.walk(0.2)
+            img, _ = await self.see("_nav")
+            if inventory.safe_prompt(img) or inventory.safe_open(img):
+                return await self.open_safe_here()
+        return False
+
+    async def open_safe_here(self) -> bool:
+        """The LARGE SAFE prompt was just seen: press E right away (it flickers while the character
+        settles), then confirm the safe screen opened. A few tries, standing still."""
+        for _ in range(4):
+            img, _ = await self.see("_open_safe")
+            if inventory.safe_open(img):
+                return True
+            if inventory.safe_prompt(img):
+                print("  nav: LARGE SAFE prompt: pressing E")
+                await self.press_e()
+                await asyncio.sleep(0.8)
+            else:
+                await asyncio.sleep(0.4)
+        img, _ = await self.see("_open_safe")
+        return inventory.safe_open(img)
+
+    async def goto_safe(self, max_steps=120) -> bool:
+        """Walk to the safe and open it. The farming camera looks down at the floor, which hides the safe
+        and the blueprint poster on the walls, so tilt up while searching (restored afterwards)."""
+        if await self.goto_safe_map():
+            return True  # safe screen is open
+        print("  nav: map route didn't reach the safe, falling back to searching")
+        await self.call("look", dx=0, dy=-SAFE_TILT, duration=0.3)
+        self.safe_tilted = True
+        try:
+            return await self._goto_safe(max_steps)
+        finally:
+            await self.untilt_safe()
+
+    async def untilt_safe(self):
+        """Undo the search tilt. Must happen BEFORE the safe screen opens: with a UI open, mouse moves
+        only move the cursor, so the camera would stay tilted."""
+        if getattr(self, "safe_tilted", False):
+            self.safe_tilted = False
+            await self.call("look", dx=0, dy=SAFE_TILT, duration=0.3)
+
+    async def _goto_safe(self, max_steps) -> bool:
         """Find the safe door, walk to it, press E until the safe screen opens."""
         scans = 0
         e_tries = 0
@@ -403,16 +636,23 @@ class Bot:
         bp_turns = 0
         last_qwen = -99
         regroups = 0
+        nw_walks = 0
+        lamp_seen, lamp_w = None, 0  # yaw of the nearest grow lamps seen while searching
+        bp_yaw, bp_lost = None, 0     # yaw where the blueprint poster was last seen
         for step in range(max_steps):
             await asyncio.sleep(0.25)
             img, _ = await self.see("_goto_safe")
             if inventory.safe_open(img):
+                if self.safe_tilted:  # can't untilt with the safe UI open: do it after the deposit
+                    self.safe_tilted = False
+                    self.tilt_owed = True
                 return True
             if inventory.safe_prompt(img):
                 if e_tries >= 3:
                     print("  E didn't open the safe")
                     return False
                 e_tries += 1
+                await self.untilt_safe()
                 print(f"  [{step}] LARGE SAFE prompt showing: pressing E")
                 await self.press_e()
                 await asyncio.sleep(0.8)
@@ -454,27 +694,51 @@ class Bot:
                         continue
                     print(f"  [{step}] safe hidden, blueprint at x={bx} (off {off:+d}): heading there")
                     last_turn = 0  # obstacle-undo logic is only for the safe door itself
+                    bp_yaw = self.yaw + int(off * TOUR_PX_COUNTS)  # remember where the poster is
                     if abs(off) > AIM_TOL:
-                        await self.look(int(max(-600, min(600, off * COUNTS_PER_PX))))
+                        # full turn (look() alone is capped at 600 here and undershot far posters, losing them)
+                        await self.turn(int(off * TOUR_PX_COUNTS))
                     else:
                         await self.walk(WALK_STEP)
                     continue
-                if scans * SCAN_STEP >= 13000:
-                    lamps = find_lamps(img)
-                    if regroups < 2 and lamps:
-                        # probably outside the grow room (e.g. by the stairs): walk toward the grow lamps
-                        # to get back in, then search again
+                if bp_yaw is not None and bp_lost < 3:
+                    # lost the poster after turning toward it: turn back to where it was and walk that way
+                    bp_lost += 1
+                    print(f"  [{step}] lost the blueprint: turning back to where it was")
+                    await self.turn(bp_yaw - self.yaw)
+                    await self.walk(WALK_STEP)
+                    continue
+                if scans * SCAN_STEP >= FULL_TURN:
+                    # 1st: probably outside the grow room (stairs / warehouse): walk toward the grow lamps to
+                    # get back in, the safe search works from inside the room
+                    if regroups < 2 and lamp_seen is not None:
                         regroups += 1
-                        x, y, w, h = max(lamps, key=lambda b: b[2])
-                        print(f"  [{step}] safe not visible from here: heading back toward the grow lamps")
-                        await self.turn(int((x + w // 2 - CENTER_X) * TOUR_PX_COUNTS))
-                        for _ in range(4):
+                        print(f"  [{step}] safe not in sight: walking back toward the grow lamps first")
+                        await self.turn(lamp_seen - self.yaw)
+                        for _ in range(5):
                             await self.walk(WALK_STEP)
+                            img2, _ = await self.see("_goto_safe_lamps")
+                            if inventory.find_safe_door(img2) or inventory.find_blueprint(img2) or inventory.safe_prompt(img2):
+                                break
+                        scans, lamp_seen, lamp_w = 0, None, 0
+                        continue
+                    # 2nd: the safe room is north-west in the grow room (safe seen at compass -37..-53 deg)
+                    if nw_walks < 2:
+                        nw_walks += 1
+                        print(f"  [{step}] safe not in sight anywhere: heading north-west by the compass")
+                        await self.face_heading(SAFE_HEADING)
+                        for _ in range(6):
+                            await self.walk(WALK_STEP)
+                            img2, _ = await self.see("_goto_safe_nw")
+                            if inventory.find_safe_door(img2) or inventory.find_blueprint(img2) or inventory.safe_prompt(img2):
+                                break
                         scans = 0
                         continue
-                    if scans * SCAN_STEP >= 13000 + 2 * SCAN_STEP:
-                        print("  safe not found anywhere around")
-                        return False
+                    print("  safe not found anywhere around")
+                    return False
+                for lx, ly, lw, lh in find_lamps(img):
+                    if lw > lamp_w:
+                        lamp_w, lamp_seen = lw, self.yaw + int((lx + lw // 2 - CENTER_X) * TOUR_PX_COUNTS)
                 print(f"  [{step}] no safe in view, turning to search")
                 await self.look(SCAN_STEP)
                 scans += 1
@@ -497,8 +761,14 @@ class Bot:
         print("  bag nearly full: going to the safe")
         if not await self.goto_safe():
             return False
+        # remember where the safe is (and the way here) so next trips can use the minimap
+        p = self.trail[-1] if self.trail else None
+        learned.add_safe(p, self.h_ref, list(self.trail[:-1]))
         n = await self.deposit()
         print(f"  deposited ({n} clicks)")
+        if getattr(self, "tilt_owed", False):
+            self.tilt_owed = False
+            await self.call("look", dx=0, dy=SAFE_TILT, duration=0.3)
         return True
 
 
@@ -516,7 +786,12 @@ async def main(a):
                 bot = Bot(s, log_dir)
                 global BOT
                 BOT = bot
-                _, txt = await bot.call("select_window", process="ROB RUN.exe")
+                try:
+                    _, txt = await bot.call("select_window", process="ROB RUN.exe")
+                except RuntimeError as e:
+                    if "No window matches" in str(e):
+                        raise SystemExit("ROB RUN isn't open. Start the game, go to your grow room, then run the bot again.")
+                    raise
                 print(txt[:120], "\nscreens saved to", log_dir)
                 if "(ROB RUN.exe)" not in txt:
                     raise SystemExit("selected the wrong window, stopping before any input")
@@ -543,10 +818,12 @@ async def main(a):
                 harvests = 0
                 since_check, last_free = 0, None  # bag reading state
                 carrying = True  # may have weed in the bag (unknown at start)
+                last_tour = 0.0  # tours are slow; plants take ~43 min, so tour at most every --tour-every s
                 while harvests < a.max_harvests:
                     _, d = await bot.see("_check")
                     print(f"[{time.strftime('%H:%M:%S')}] {fmt(d)}")
                     if d["harvest_menu"] and d["ready"]:
+                        learned.add_table(bot.last_pos)  # this base's table spots -> grow room + home
                         await bot.press_e()
                         harvests += 1
                         carrying = True
@@ -585,8 +862,9 @@ async def main(a):
                         if d["ready"]:
                             found = True
                             break
-                    if not found and not a.no_patrol:
+                    if not found and not a.no_patrol and time.time() - last_tour >= a.tour_every:
                         print("  no ready icon in range: touring the tables")
+                        last_tour = time.time()
                         found = await bot.tour()
                     if not found and carrying and not a.no_idle_bank:
                         # downtime: nothing to harvest, so empty the bag into the safe now
@@ -601,6 +879,7 @@ async def main(a):
                         elif bag:
                             carrying = False
                     if not found:
+                        await bot.return_home()
                         print(f"  nothing ready anywhere, waiting {a.idle_wait}s")
                         await asyncio.sleep(a.idle_wait)
 
@@ -618,6 +897,7 @@ if __name__ == "__main__":
     ap.add_argument("--bank-now", action="store_true", help="test: walk to the safe and deposit now")
     ap.add_argument("--check-bag", action="store_true", help="test: open bag, read it, close")
     ap.add_argument("--fast-harvest", action="store_true", help="move on as soon as the harvest is done (not yet verified)")
+    ap.add_argument("--tour-every", type=float, default=300, help="seconds between table tours when idle")
     ap.add_argument("--no-idle-bank", action="store_true", help="don't deposit into the safe during downtime")
     ap.add_argument("--no-patrol", action="store_true", help="don't walk between tables when no ready icon is in range")
     ap.add_argument("--patrol", action="store_true", help="test: run one patrol (walks!) and stop")

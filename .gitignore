@@ -6,3 +6,5 @@ benchset/
 *.jpg
 *.log
 windowpilot/node_modules/
+learned.json
+learned.json.tmp

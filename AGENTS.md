@@ -16,11 +16,20 @@ You are helping someone run this ROB RUN farm bot on their PC. Read README.md fi
 
 ## Set it up
 
-1. `powershell -ExecutionPolicy Bypass -File windowpilot\scripts\install.ps1`, then make sure the
-   WindowPilot app is open and **foreground input is allowed** in its Settings.
-2. `py -3.10 -m venv .venv` then `.venv\Scripts\python.exe -m pip install -r requirements.txt`.
-3. Optional: Ollama with a vision model (`ollama pull qwen3.5:4b`, or set `ROBRUN_QWEN`).
-4. Check the frame size: `.venv\Scripts\python.exe wp.py shot` prints the screenshot size and saves `wp_last.jpg`.
+1. Run `install.bat` (or `powershell -ExecutionPolicy Bypass -File install.ps1`). It installs Python 3.12 with
+   winget if no Python 3.10+ is found, creates `.venv`, installs `requirements.txt` +
+   `windowpilot\engine\requirements.txt`, and makes a desktop shortcut to `start.bat`.
+2. `start.bat` / `run.py` starts the WindowPilot engine in the background (no Electron app needed) and runs
+   `farm.py`. If the WindowPilot app is already open, its engine is reused.
+3. Qwen/Ollama is optional and off unless `ROBRUN_QWEN` names a model.
+4. Check the frame size: `.venv\Scripts\python.exe wp.py shot` (with the engine running) prints it.
+
+## Per-base learning (learned.py / learned.json)
+
+The bot learns each player's base while it plays: the minimap rotation (from frames where the compass "N"
+and the minimap outline are both readable), the outline size, table spots (at each harvest) and the safe spot
+plus the route to it (when the safe opens). Until those exist it uses the visual search. Deleting
+`learned.json` makes it relearn (do that if the player moves to a different base).
 
 ## Resolution
 

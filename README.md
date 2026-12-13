@@ -5,9 +5,22 @@ checks the bag, and deposits into the safe, including whenever there's nothing r
 It watches the game through screenshots and plays with real keyboard/mouse input, so it needs the
 game window and you should keep your hands off while it runs (use the hotkeys below).
 
-It runs on **WindowPilot** (included in `windowpilot/`), a small Windows app that screenshots one
-window in the background and sends input to it. A local **Qwen** vision model in Ollama is only a
-fallback (finding the safe from odd angles); everything else is fast OpenCV.
+## Quick start (Windows)
+
+1. Download this repo: green **Code** button > **Download ZIP**, or the zip from **Releases**. Unzip it anywhere.
+2. Double-click **`install.bat`**. It installs Python if you don't have it and sets everything up
+   (a few minutes the first time), then puts **ROB RUN Farm Bot** on your desktop.
+3. Open ROB RUN (any **16:9** resolution, windowed or borderless) and stand in your grow room.
+4. Double-click **ROB RUN Farm Bot** and keep your hands off. **F8** stops it, **Pause/Break** pauses it.
+
+That's it. Nothing else to install: it drives the game through the bundled **WindowPilot** engine
+(`windowpilot/`, started automatically in the background) and plain image matching (OpenCV).
+
+**It learns your base by itself.** Every base is laid out differently, so the bot learns yours while it
+plays and saves it in `learned.json`: how your building sits on the minimap (a few seconds), where your
+tables are (after a few harvests) and where your safe is (after its first trip there). Until then it
+finds the safe and far tables by sight, which is slower; afterwards it walks straight there using the
+minimap and walks back if it wanders out of the grow room.
 
 ## What makes it good
 
@@ -24,27 +37,23 @@ fallback (finding the safe from odd angles); everything else is fast OpenCV.
   flip-flopping, and it learns its own turn speed so it doesn't overshoot.
 - **Banks during downtime** and never presses E with the safe open (E there is Take All).
 
-## Setup (Windows)
+## Manual setup (if you'd rather not use install.bat)
 
-1. **WindowPilot**: `powershell -ExecutionPolicy Bypass -File windowpilot\scripts\install.ps1`,
-   then open WindowPilot from the Start Menu (it must be running while the bot runs).
-2. **Python 3.10** for the bot, in this folder:
-   ```powershell
-   py -3.10 -m venv .venv
-   .venv\Scripts\python.exe -m pip install -r requirements.txt
-   ```
-3. **Ollama** (optional but recommended) with a vision model: `ollama pull qwen3.5:4b`.
-   To use another model: `$env:ROBRUN_QWEN = "your-model:tag"`.
-4. **Game settings**: any **16:9** resolution, windowed or borderless (tested at 2560x1440; 1080p, 4K and 720p are handled the same way but untested).
-   Check with `.venv\Scripts\python.exe wp.py shot`. For 16:10 / ultrawide, see "Other aspect ratios".
-5. In WindowPilot, allow **foreground input** (games ignore background input).
+```powershell
+py -3 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt -r windowpilot\engine\requirements.txt
+.venv\Scripts\python.exe run.py
+```
+Optional: a local vision model as an extra fallback for spotting the safe (Ollama, e.g. `ollama pull qwen3.5:4b`,
+then `$env:ROBRUN_QWEN = "qwen3.5:4b"`). The bot doesn't need it; it's off by default.
 
 ## Run
 
-Stand in your grow room, then:
+Stand in your grow room, then double-click **ROB RUN Farm Bot** (or `start.bat`), or from a terminal:
 
 ```powershell
-.venv\Scripts\python.exe farm.py --max-harvests 200 --fast-harvest
+.venv\Scripts\python.exe run.py                      # same as the shortcut
+.venv\Scripts\python.exe run.py --check-bag          # any option below works
 ```
 
 | Key | Does |
@@ -65,7 +74,9 @@ Every run saves its frames to `runs\<time>\` and writes `timing.txt` there, whic
 
 | File | What |
 |---|---|
-| `farm.py` | The bot: main loop, walking (`goto`), table tour, bag check, safe trip, deposit |
+| `install.bat` / `start.bat` / `run.py` | One-click setup, start, and the launcher that starts the WindowPilot engine |
+| `farm.py` | The bot: main loop, walking (`goto`), table tour, bag check, safe trip (minimap route), deposit |
+| `minimap.py` / `learned.py` | Position on your base from the HUD minimap; what the bot has learned about your base |
 | `farm_bot.py` | Vision: icon/menu detection (`detect`), grow-lamp finder, fast template matching |
 | `inventory.py` | Bag and safe screens, safe door finder, Qwen helpers |
 | `hotkey.py` | F8 / Pause hotkeys |

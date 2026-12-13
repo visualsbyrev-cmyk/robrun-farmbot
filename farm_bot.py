@@ -30,7 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOKEN = open(os.path.expanduser("~/.windowpilot/token"), encoding="utf-8").read().strip()
 WP_URL = "http://127.0.0.1:47823/mcp"
 OLLAMA = "http://127.0.0.1:11434/api/chat"
-QWEN = os.environ.get("ROBRUN_QWEN", "qwen3.5:4b")  # any Ollama vision model; set ROBRUN_QWEN to change
+QWEN = os.environ.get("ROBRUN_QWEN", "")  # optional Ollama vision model (e.g. qwen3.5:4b); empty = Qwen off
 
 # Templates were cut from a 1430x804 WindowPilot screenshot of a 2560x1440 window.
 TPL = {k: cv2.imread(os.path.join(HERE, "templates", f"{k}.png")) for k in ("ready", "growing", "harvest_menu")}
@@ -206,6 +206,21 @@ def find_lamps(img: np.ndarray):
             continue
         out.append((x, y, w, h))
     return sorted(out, key=lambda b: b[2])
+
+
+COMPASS_N = cv2.imread(os.path.join(HERE, "templates", "compass_N.png"), cv2.IMREAD_GRAYSCALE)
+COMPASS_PX_PER_DEG = 2.67  # compass labels every 15 degrees, ~40 px apart
+
+
+def compass_heading(img: np.ndarray):
+    """Camera heading in degrees east of north (-95..+95) from the bold "N" on the HUD compass, or None
+    when N is off the compass strip. Measured: real N scores >= 0.9, NE/NW/none <= 0.8."""
+    g = cv2.cvtColor(img[24:66, 430:1000], cv2.COLOR_BGR2GRAY)
+    r = cv2.matchTemplate(g, COMPASS_N, cv2.TM_CCOEFF_NORMED)
+    _, sc, _, (x, _) = cv2.minMaxLoc(r)
+    if sc < 0.88:
+        return None
+    return (715 - (430 + x + COMPASS_N.shape[1] // 2)) / COMPASS_PX_PER_DEG
 
 
 def detect_v1(img: np.ndarray) -> dict:

@@ -142,7 +142,7 @@ def find_blueprint(img):
     return best
 
 
-QWEN = os.environ.get("ROBRUN_QWEN", "qwen3.5:4b")  # any Ollama vision model; set ROBRUN_QWEN to change
+QWEN = os.environ.get("ROBRUN_QWEN", "")  # optional Ollama vision model (e.g. qwen3.5:4b); empty = Qwen off
 QWEN_TIMEOUT = 20  # s: a stalled answer counts as "not found" instead of freezing the bot
 _ASK_FOUND = ("Image of a video game. Is there a tall black metal SAFE (a dark cabinet-like strongbox with a "
               "dial/keypad and the letters RS) visible? Answer ONLY JSON: {\"found\": true/false}")
@@ -150,7 +150,30 @@ _ASK_BOX = ('Locate the black metal safe (tall dark strongbox with a keypad, let
             'screenshot. Output ONLY JSON: {"bbox_2d": [x1, y1, x2, y2]}')
 
 
+_QWEN_FAILS = [0, 0.0]  # consecutive timeouts, skip-until time
+
+
 def _qwen(img, prompt, max_tokens=None):
+    """Ask Qwen; after 2 timeouts in a row (GPU busy with the game) skip it for 10 minutes."""
+    import time
+    if not QWEN:
+        raise RuntimeError("qwen off (set ROBRUN_QWEN to a model name to use it)")
+    if time.time() < _QWEN_FAILS[1]:
+        raise TimeoutError("qwen skipped (timed out repeatedly; GPU busy)")
+    try:
+        out = _qwen_call(img, prompt, max_tokens)
+        _QWEN_FAILS[0] = 0
+        return out
+    except Exception as e:
+        if "timed out" in str(e).lower():
+            _QWEN_FAILS[0] += 1
+            if _QWEN_FAILS[0] >= 2:
+                _QWEN_FAILS[1] = time.time() + 600
+                _QWEN_FAILS[0] = 0
+        raise
+
+
+def _qwen_call(img, prompt, max_tokens=None):
     import base64
     import json
     import urllib.request
@@ -168,6 +191,8 @@ def qwen_find_safe(img):
     """Ask local Qwen where the safe is (works from any angle, ~2 s per question once loaded).
     Two questions: 'is a safe visible?' (reliable yes/no), then 'its box' (Qwen's 0-1000 grid, precise
     but it always answers, so it's only asked after a yes). Returns (score, x, y, w, h) or None."""
+    if not QWEN:
+        return None if 'safe' in 'def qwen_find_safe(img):' else []
     try:
         if _qwen(img, _ASK_FOUND).get("found") is not True:
             return None
@@ -194,6 +219,8 @@ def qwen_find_tables(img):
     reliably, but it can NOT tell ready plants from growing ones (called known-ready tables not ready),
     so this is only used to pick where to walk so a table's icon comes into range.
     Returns [(x, y, w, h)] in screenshot pixels, [] on any error."""
+    if not QWEN:
+        return None if 'safe' in 'def qwen_find_tables(img):' else []
     try:
         small = cv2.resize(img, None, fx=TABLES_SCALE, fy=TABLES_SCALE, interpolation=cv2.INTER_AREA)
         ans = _qwen(small, _ASK_TABLES, max_tokens=200)
