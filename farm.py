@@ -21,6 +21,7 @@ import inventory
 from farm_bot import TOKEN, WP_URL, decode, detect, find_lamps, fmt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+BASE_W, BASE_H = 1430, 804  # detection frame size (16:9); see normalize()
 CENTER_X = 715          # crosshair x in the 1430x804 screenshot
 AIM_TOL = 45            # px: icon this close to center counts as "facing it"
 COUNTS_PER_PX = 1.6     # mouse counts per screenshot pixel (measured 1.7 far .. 3.9 near; undershoot, loop corrects)
@@ -40,6 +41,7 @@ class Bot:
         self.times = {}  # name -> [ms, ...] for the timing report
         self.gain = COUNTS_PER_PX  # mouse counts per px of icon offset, learned while turning
         self.yaw = 0  # camera heading in mouse counts since start
+        self.fx = 1.0  # screenshot px per 1430-wide detection px (1.0 unless the window is small)
 
     def _t(self, name, t0):
         self.times.setdefault(name, []).append((time.perf_counter() - t0) * 1000)
@@ -68,7 +70,7 @@ class Bot:
     async def see(self, tag=""):
         r, _ = await self.call("screenshot")
         t0 = time.perf_counter()
-        img = decode(next(c.data for c in r.content if c.type == "image"))
+        img = self.normalize(decode(next(c.data for c in r.content if c.type == "image")))
         self._t("decode", t0)
         t0 = time.perf_counter()
         d = detect(img)
@@ -78,6 +80,27 @@ class Bot:
         cv2.imwrite(os.path.join(self.log_dir, f"{self.n:03d}{tag}.jpg"), img)
         self._t("save_frame", t0)
         return img, d
+
+    def normalize(self, img):
+        """All detection works in a 1430x804 frame (what WindowPilot sends for any 16:9 window from about
+        1440x810 up). Smaller 16:9 windows are scaled up here; clicks are scaled back in click_at().
+        Other aspect ratios move the HUD: stop with a pointer to the recalibration guide."""
+        h, w = img.shape[:2]
+        if (w, h) == (BASE_W, BASE_H):
+            self.fx = 1.0
+            return img
+        if abs(w / h - BASE_W / BASE_H) > 0.02:
+            raise SystemExit(f"Game window is {w}x{h} in screenshots, not 16:9. Set the game to a 16:9 "
+                             "resolution, or recalibrate for this aspect ratio: see AGENTS.md.")
+        self.fx = w / BASE_W
+        return cv2.resize(img, (BASE_W, BASE_H), interpolation=cv2.INTER_LINEAR)
+
+    async def click_at(self, x, y, **kw):
+        await self.call("click", x=round(x * self.fx), y=round(y * self.fx), **kw)
+
+    async def drag_to(self, x0, y0, x1, y1, **kw):
+        s = self.fx
+        await self.call("drag", x0=round(x0 * s), y0=round(y0 * s), x1=round(x1 * s), y1=round(y1 * s), **kw)
 
     def timed(self, name, fn, *a):
         t0 = time.perf_counter()
@@ -349,7 +372,7 @@ class Bot:
             if attempt < 2:
                 print(f"  depositing {len(weed)} weed stacks (ctrl+click)")
                 for x, y in weed:
-                    await self.call("click", x=x, y=y, mode="foreground", modifiers="ctrl")
+                    await self.click_at(x, y, mode="foreground", modifiers="ctrl")
                     moved += 1
                     await asyncio.sleep(0.25)
             else:
@@ -360,7 +383,7 @@ class Bot:
                     break
                 x, y = weed[0]
                 print(f"  dragging leftover stack at ({x},{y}) to safe slot {target}")
-                await self.call("drag", x0=x, y0=y, x1=target[0], y1=target[1], mode="foreground")
+                await self.drag_to(x, y, target[0], target[1], mode="foreground")
                 moved += 1
                 await asyncio.sleep(0.4)
         img, _ = await self.see("_safe_done")

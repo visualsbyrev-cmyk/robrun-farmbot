@@ -56,7 +56,10 @@ async def main():
                 r = await s.call_tool("screenshot", {})
                 img = decode(next(c.data for c in r.content if c.type == "image"))
                 cv2.imwrite("wp_last.jpg", img)
-                print(fmt(detect(img)))
+                h, wd = img.shape[:2]
+                ok = "OK (16:9)" if abs(wd / h - 1430 / 804) <= 0.02 else "NOT 16:9: see AGENTS.md"
+                print(f"screenshot {wd}x{h} -> {ok}; saved wp_last.jpg")
+                print(fmt(detect(img)) if ok.startswith("OK") and (wd, h) == (1430, 804) else "(detection skipped: frame is not 1430x804)")
 
 
 asyncio.run(main())

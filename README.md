@@ -35,8 +35,8 @@ fallback (finding the safe from odd angles); everything else is fast OpenCV.
    ```
 3. **Ollama** (optional but recommended) with a vision model: `ollama pull qwen3.5:4b`.
    To use another model: `$env:ROBRUN_QWEN = "your-model:tag"`.
-4. **Game settings**: run ROB RUN at **2560x1440**, windowed or borderless. The image templates and
-   screen positions were measured at that size; other sizes need new templates (see below).
+4. **Game settings**: any **16:9** resolution, windowed or borderless (720p, 1080p, 1440p, 4K all work).
+   Check with `.venv\Scripts\python.exe wp.py shot`. For 16:10 / ultrawide, see "Other aspect ratios".
 5. In WindowPilot, allow **foreground input** (games ignore background input).
 
 ## Run
@@ -74,6 +74,7 @@ Every run saves its frames to `runs\<time>\` and writes `timing.txt` there, whic
 | `bench.py` | Timing benchmarks for every detector, on frames saved in `runs\` |
 | `templates/` | Image templates cut from 2560x1440 screenshots |
 | `windowpilot/` | The WindowPilot app (Electron + Python engine) |
+| `AGENTS.md` / `CLAUDE.md` | Instructions for an AI agent setting up, recalibrating or fixing the bot |
 
 ## Game facts the bot relies on
 
@@ -84,8 +85,9 @@ Every run saves its frames to `runs\<time>\` and writes `timing.txt` there, whic
   Esc closes. Bag: 6x9 grid, locked bottom rows show an X, weed stacks to 10.
 - The grow room fits 6 tables. The safe is in the side room with the blue blueprint poster.
 
-## Other resolutions
+## Other aspect ratios
 
-Take a screenshot with `wp.py shot` (saves `wp_last.jpg`, 1430 px wide), crop new templates into
-`templates/` with the same names, and check `MENU_ROI`, `ICON_YMAX` and `LAMP_YMAX` in `farm_bot.py`
-and the bag grid constants in `inventory.py`.
+16:9 at any size works automatically: all detection runs on a 1430x804 frame, and smaller windows are
+scaled up, with clicks scaled back. Other aspect ratios move the HUD, so the bot stops and asks you to
+switch to 16:9 or recalibrate. **AGENTS.md** has the step-by-step recalibration guide. Open this folder in
+Claude Code (or any coding agent) and ask it to "recalibrate for my resolution".
