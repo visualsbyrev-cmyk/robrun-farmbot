@@ -1,0 +1,14 @@
+{
+  "name": "windowpilot",
+  "productName": "WindowPilot",
+  "version": "1.0.0",
+  "description": "Let Claude control one window in the background while you keep working.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^39.0.0"
+  }
+}

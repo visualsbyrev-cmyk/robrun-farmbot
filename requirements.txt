@@ -1,0 +1,5 @@
+mcp==2.3.0
+httpx2==2.14.0
+pillow
+numpy
+opencv-python-headless

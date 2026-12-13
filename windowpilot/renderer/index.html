@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'none'" />
+  <title>WindowPilot</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ============================================================ titlebar -->
+  <header class="titlebar">
+    <div class="brand">
+      <img src="../assets/icon.png" alt="" class="brand-icon" />
+      <span class="brand-name">WindowPilot</span>
+    </div>
+
+    <div class="presence" id="presence" data-state="idle">
+      <span class="presence-dot"></span>
+      <span class="presence-text" id="presenceText">Waiting for Claude</span>
+    </div>
+
+    <div class="title-actions">
+      <button class="pause-btn" id="pauseBtn" title="Pause Claude (Ctrl+Alt+End)">
+        <svg viewBox="0 0 16 16" class="i"><rect x="4" y="3" width="3" height="10" rx="1"/><rect x="9" y="3" width="3" height="10" rx="1"/></svg>
+        <span id="pauseLabel">Pause</span>
+      </button>
+      <button class="icon-btn" id="settingsBtn" title="Settings">
+        <svg viewBox="0 0 24 24" class="i"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.26.6.85 1 1.51 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="banner hidden" id="engineBanner">
+    <span id="engineBannerText"></span>
+    <button class="link-btn" id="engineRestart">Restart engine</button>
+    <button class="link-btn" id="engineLog">Open log</button>
+  </div>
+
+  <main class="layout">
+    <!-- ========================================================== sidebar -->
+    <aside class="sidebar">
+      <section class="claudes">
+        <div class="section-head">
+          <span class="eyebrow">Claudes</span>
+          <span class="count" id="pilotCount"></span>
+          <div class="spacer"></div>
+          <label class="lock" title="Each Claude stays on the window it has (it can't switch to another)">
+            <input type="checkbox" id="lockToggle" />
+            <span class="lock-ui"><svg viewBox="0 0 16 16" class="i"><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/></svg>Lock</span>
+          </label>
+        </div>
+        <div class="pilot-list" id="pilotList"></div>
+      </section>
+
+      <section class="windows">
+        <div class="section-head">
+          <span class="eyebrow">Open windows</span>
+          <span class="count" id="winCount"></span>
+        </div>
+        <div class="search">
+          <svg viewBox="0 0 16 16" class="i"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m10.5 10.5 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <input id="search" placeholder="Search windows" spellcheck="false" />
+        </div>
+        <ul class="win-list" id="winList"></ul>
+      </section>
+    </aside>
+
+    <!-- ============================================================ stage -->
+    <section class="stage">
+      <div class="stage-bar">
+        <div class="segmented" id="viewSeg">
+          <button data-view="window" class="on">Window</button>
+          <button data-view="display">Display</button>
+        </div>
+        <select id="displaySel" class="select hidden"></select>
+        <span class="view-who hidden" id="viewWho"></span>
+        <div class="spacer"></div>
+        <div class="live" id="liveBadge"><span class="live-dot"></span><span id="liveText">Live</span></div>
+        <div class="stat" id="sizeStat"></div>
+      </div>
+
+      <div class="viewport" id="viewport">
+        <div class="frame-wrap" id="frameWrap">
+          <img id="frame" alt="" draggable="false" />
+          <canvas id="overlay"></canvas>
+        </div>
+        <div class="empty" id="emptyState">
+          <div class="empty-art">
+            <svg viewBox="0 0 120 90"><rect x="8" y="10" width="104" height="70" rx="10" fill="none" stroke="currentColor" stroke-width="3"/><path d="M8 26h104" stroke="currentColor" stroke-width="3"/><circle cx="20" cy="18" r="2.5" fill="currentColor"/><circle cx="29" cy="18" r="2.5" fill="currentColor"/><path d="M62 40v32l8-8 6 12 6-3-6-12h11Z" fill="var(--accent)"/></svg>
+          </div>
+          <div class="empty-title" id="emptyTitle">Pick a window to watch</div>
+          <div class="empty-sub" id="emptySub">Claude works on it in the background, with no glow and no takeover. You keep using your PC.</div>
+        </div>
+        <div class="paused-veil" id="pausedVeil">
+          <div class="paused-card">
+            <div class="paused-title">Paused</div>
+            <div class="paused-sub">Every Claude can look but can't click, type or change anything.</div>
+            <button class="btn primary" id="resumeBtn">Resume</button>
+          </div>
+        </div>
+        <div class="toast" id="toast"></div>
+      </div>
+    </section>
+
+    <!-- ========================================================= activity -->
+    <aside class="activity">
+      <div class="section-head pad">
+        <span class="eyebrow">Activity</span>
+        <span class="count" id="actCount"></span>
+        <div class="spacer"></div>
+        <button class="link-btn" id="clearAct">Clear</button>
+      </div>
+      <ol class="feed" id="feed"></ol>
+      <div class="feed-empty" id="feedEmpty">
+        <div>Nothing yet.</div>
+        <div class="dim">Every action Claude takes shows up here.</div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ============================================================ settings -->
+  <div class="sheet-backdrop hidden" id="sheetBackdrop"></div>
+  <aside class="sheet hidden" id="sheet" aria-label="Settings">
+    <div class="sheet-head">
+      <span class="sheet-title">Settings</span>
+      <button class="icon-btn" id="sheetClose" title="Close">
+        <svg viewBox="0 0 16 16" class="i"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <div class="sheet-body">
+      <section class="group">
+        <div class="group-title">Claude Code</div>
+        <div class="claude-card" id="claudeCard" data-state="missing">
+          <div class="claude-status">
+            <span class="dot"></span>
+            <span id="claudeStatusText">Checking…</span>
+          </div>
+          <div class="claude-sub" id="claudeSub"></div>
+          <button class="btn primary sm" id="registerBtn">Connect to Claude Code</button>
+        </div>
+        <div class="kv"><span>MCP endpoint</span><code id="mcpUrl">http://127.0.0.1:47823/mcp</code></div>
+      </section>
+
+      <section class="group">
+        <div class="group-title">Safety</div>
+        <label class="row">
+          <div><div class="row-title">Allow foreground input</div>
+            <div class="row-sub">Lets Claude briefly focus the window for apps that ignore background input (games, UWP). Your focus and cursor are put back right after.</div></div>
+          <input type="checkbox" class="switch" id="setForeground" />
+        </label>
+        <label class="row">
+          <div><div class="row-title">Lock windows</div>
+            <div class="row-sub">Each Claude can only control the window it has (yours or its own pick). Claudes never take each other's windows either way.</div></div>
+          <input type="checkbox" class="switch" id="setLock" />
+        </label>
+        <div class="row static">
+          <div><div class="row-title">Panic hotkey</div>
+            <div class="row-sub">Pauses Claude from anywhere, even mid-game.</div></div>
+          <span class="kbd-group"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>End</kbd></span>
+        </div>
+      </section>
+
+      <section class="group">
+        <div class="group-title">App</div>
+        <label class="row">
+          <div><div class="row-title">Always on top</div></div>
+          <input type="checkbox" class="switch" id="setTop" />
+        </label>
+        <label class="row">
+          <div><div class="row-title">Keep running in the tray</div>
+            <div class="row-sub">Closing the window hides it; Claude can keep working.</div></div>
+          <input type="checkbox" class="switch" id="setTray" />
+        </label>
+        <label class="row">
+          <div><div class="row-title">Start with Windows</div>
+            <div class="row-sub">Starts hidden in the tray so Claude can always connect.</div></div>
+          <input type="checkbox" class="switch" id="setLogin" />
+        </label>
+      </section>
+
+      <section class="group">
+        <div class="group-title">Engine</div>
+        <div class="kv"><span>Status</span><span id="engineStatus">—</span></div>
+        <div class="btn-row">
+          <button class="btn ghost sm" id="sheetRestart">Restart engine</button>
+          <button class="btn ghost sm" id="sheetLog">Open log</button>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <script src="app.js"></script>
+</body>
+</html>
