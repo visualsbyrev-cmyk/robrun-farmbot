@@ -494,6 +494,10 @@ async def release_window(ctx: Context) -> str:
         me = P()
         if not me.hwnd:
             return "You had no window."
+        if STATE.settings.get("lock_target") and winapi.is_window(me.hwnd):
+            # releasing would leave no window, and select_window only checks the lock while you hold one
+            raise Blocked(f"The user locked your window to {me.title!r} in WindowPilot. "
+                          "Ask them to unlock it or release it from the app.")
         title = me.title
         _release(me, "claude")
         return f"Released {title!r}."
