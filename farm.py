@@ -157,6 +157,11 @@ class Bot:
             await asyncio.sleep(0.25)
             _, d = await self.see(f"_goto_{kind}")
             icons = d[kind]
+            if kind == "ready" and d["harvest_menu"] and pick == "nearest":
+                # an active (white) Harvest = the table right in front of us is ready, even when the icon
+                # we steered by is off-screen or hidden behind a pillar
+                print(f"  [{step}] at a ready table (Harvest active)")
+                return True
             if not icons and last_turn:
                 # Turning toward it hid it: something (pillar, wall) is between camera and table.
                 side = "a" if last_turn < 0 else "d"
@@ -822,7 +827,7 @@ async def main(a):
                 while harvests < a.max_harvests:
                     _, d = await bot.see("_check")
                     print(f"[{time.strftime('%H:%M:%S')}] {fmt(d)}")
-                    if d["harvest_menu"] and d["ready"]:
+                    if d["harvest_menu"]:  # active (white) Harvest only shows on a ready table
                         learned.add_table(bot.last_pos)  # this base's table spots -> grow room + home
                         await bot.press_e()
                         harvests += 1
