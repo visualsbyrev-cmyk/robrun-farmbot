@@ -160,7 +160,9 @@ def status():
         for pat, fn, kind in FRIENDLY:
             mm = re.search(pat, ln)
             if mm:
-                feed.append({"t": t_cur or "", "text": fn(mm), "kind": kind})
+                e = {"t": t_cur or "", "text": fn(mm), "kind": kind}
+                if not feed or feed[-1]["text"] != e["text"]:  # one line per event
+                    feed.append(e)
                 break
     harvests = len(re.findall(r">>> harvest \d+/", log))
     deposits = len(re.findall(r"deposited \(\d+ clicks\)", log))
@@ -204,7 +206,8 @@ def status():
         "harvests": harvests, "deposits": deposits,
         "bag_free": int(free[-1][0]) if free else None, "bag_size": int(free[-1][1]) if free else None,
         "last_harvest": last_h[-1] if last_h else None,
-        "doing": doing[:140], "feed": feed[-60:][::-1],
+        "doing": doing[:140], "feed": feed[-30:][::-1],
+        "safe_value": safe_value(),
         "safe_seen": time.strftime("%H:%M", time.localtime(os.path.getmtime(safe_frames[-1]))) if safe_frames else None,
         "learned": lrn,
         "settings": load_settings(), "defaults": DEFAULTS,
@@ -231,14 +234,67 @@ def safe_crop():
     if not fs:
         return None
     import cv2
+    import numpy as np
     img = cv2.imread(fs[-1])
     if img is None:
         return None
     h, w = img.shape[:2]
     sx, sy = w / 1430, h / 804
     crop = img[int(113 * sy):int(133 * sy), int(700 * sx):int(797 * sx)]  # just the "$1.880.000" part
-    ok, buf = cv2.imencode(".png", cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
+    crop = cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+    # light text on the safe's grey header -> white text on transparent, to sit on the app's cards
+    g = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY).astype("float32")
+    bg = float(np.median(g))
+    a = np.clip((g - bg - 12) / max(1.0, 200 - bg) * 255, 0, 255).astype("uint8")
+    out = np.dstack([np.full_like(a, 241), np.full_like(a, 239), np.full_like(a, 246), a])  # --ink colour
+    ok, buf = cv2.imencode(".png", out)
     return buf.tobytes() if ok else None
+
+
+_safe_cache = {}  # screenshot path -> value in $ (or None if it couldn't be read for sure)
+
+
+def _ocr_value(img, scale):
+    """Read the safe's '$5.778.000' with Windows' own OCR; None unless it's clearly a valid amount."""
+    import cv2
+    import numpy as np
+    h, w = img.shape[:2]
+    sx, sy = w / 1430, h / 804
+    g = cv2.cvtColor(img[int(110 * sy):int(136 * sy), int(690 * sx):int(800 * sx)], cv2.COLOR_BGR2GRAY)
+    g = cv2.resize(g, None, fx=scale / sx, fy=scale / sy, interpolation=cv2.INTER_CUBIC)
+    g = cv2.normalize(255 - g, None, 0, 255, cv2.NORM_MINMAX)  # dark text on light reads best
+    g = cv2.copyMakeBorder(g, 30, 30, 30, 30, cv2.BORDER_CONSTANT, value=int(np.median(g)))
+    tmp = os.path.join(RUNS, "_ocr_%d.png" % scale)
+    cv2.imwrite(tmp, g)
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                            os.path.join(HERE, "ocr.ps1"), tmp], capture_output=True, text=True, timeout=20,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception:
+        return None
+    t = r.stdout.strip().replace(" ", "").replace("o", "0").replace("O", "0").replace(",", ".")
+    m = re.fullmatch(r"\$(\d{1,3}(?:\.\d{3})*)", t)  # the game writes $5.778.000; no "$" = a misread
+    return int(m[1].replace(".", "")) if m else None
+
+
+def safe_value():
+    """$ value of the safe from the last time the bot had it open (None = not read yet / unsure)."""
+    fs = sorted(glob.glob(os.path.join(RUNS, "*", "*_safe_done.jpg")), key=os.path.getmtime)
+    if not fs:
+        return None
+    f = fs[-1]
+    if f not in _safe_cache:
+        _safe_cache[f] = None  # reading (in the background)
+
+        def work():
+            import cv2
+            img = cv2.imread(f)
+            if img is None:
+                return
+            a, b = _ocr_value(img, 4), _ocr_value(img, 6)
+            _safe_cache[f] = a if a is not None and (a == b or b is None) else (b if a is None else None)
+        threading.Thread(target=work, daemon=True).start()
+    return _safe_cache[f]
 
 
 # ---------------------------------------------------------------- web server
@@ -277,6 +333,11 @@ class H(BaseHTTPRequestHandler):
         if not self.local_only():
             return self.send(403, {"error": "forbidden"})
         p = self.path.split("?")[0]
+        if p.startswith("/fonts/") and re.fullmatch(r"/fonts/[\w.-]+\.woff2", p):
+            try:
+                return self.send(200, open(os.path.join(HERE, "ui", "fonts", p[7:]), "rb").read(), "font/woff2")
+            except OSError:
+                return self.send(404, {})
         if p == "/icon.png":
             try:
                 return self.send(200, open(os.path.join(HERE, "ui", "icon.png"), "rb").read(), "image/png")
@@ -362,7 +423,7 @@ def main():
     edge = find_edge()
     if edge and "--browser" not in sys.argv:
         profile = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "RobRunFarmBot", "window")
-        win = subprocess.Popen([edge, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1200,880",
+        win = subprocess.Popen([edge, f"--app={url}", f"--user-data-dir={profile}", "--window-size=480,900",
                                 "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"])
         win.wait()                       # the window was closed
         time.sleep(1.0)

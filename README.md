@@ -56,7 +56,7 @@ Double-click **ROB RUN Farm Bot** on your desktop (or `Open App.bat`). In the ap
 - **Status**: what the bot is doing, harvests, deposits, free bag slots, running time
 - **Live view**: the bot's latest screenshot, every 2 seconds
 - **Activity**: harvests, deposits, safe trips and problems, in plain words (**Full log** for everything)
-- **Large safe**: the safe's value from the last time the bot had it open
+- **Large safe**: the safe's $ value from the last time the bot had it open (read with Windows' built-in OCR)
 - **Settings**: wait time, how often to walk round the tables, bag checks, when to deposit, when to stop.
   Saved in `settings.json`; used the next time you press Start
 - **My base**: what the bot has learned about your base, and **Forget my base** if you move
@@ -91,7 +91,8 @@ Every run saves its frames to `runs\<time>\` and writes `timing.txt` there, whic
 
 | File | What |
 |---|---|
-| `app.py` / `ui/` / `Open App.bat` | The app: start/pause/stop, settings, live view (the desktop shortcut opens it) |
+| `app.py` / `ui/` / `Open App.bat` | The app (same look as Rob Run Overlay): start/pause/stop, settings, live view, safe value |
+| `ocr.ps1` | Reads the safe's $ value with Windows' built-in OCR |
 | `install.bat` / `start.bat` / `run.py` | One-click setup, console start, and the launcher that starts the WindowPilot engine |
 | `farm.py` | The bot: main loop, walking (`goto`), table tour, bag check, safe trip (minimap route), deposit |
 | `minimap.py` / `learned.py` | Position on your base from the HUD minimap; what the bot has learned about your base |

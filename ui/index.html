@@ -2,433 +2,283 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>ROB RUN Farm Bot</title>
+<title>Rob Run Farm Bot</title>
 <link rel="icon" href="/icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  :root {
-    --bg: #121211;
-    --panel: #2b2b29;
-    --panel-2: #232321;
-    --head: #363633;
-    --slot: #262624;
-    --slot-line: #3b3b38;
-    --text: #ecebe6;
-    --muted: #9b9a93;
-    --dim: #6c6b65;
-    --lime: #c6ef3a;
-    --lime-dim: #8fae25;
-    --yellow: #f5c211;
-    --green-slot: #31471f;
-    --green-slot-2: #3c5926;
-    --purple: #6a2f86;
-    --uv: #a04bff;
-    --red: #e0533f;
-    --orange: #e8913a;
-    --cond: "Bahnschrift", "Arial Narrow", sans-serif;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: var(--cond);
-    font-variation-settings: "wdth" 100, "wght" 400;
-    font-size: 14px;
-    overflow: hidden;
-    user-select: none;
-  }
-  /* grow-room atmosphere: UV glow from the ceiling, dark vignette, film grain */
-  body::before {
-    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
-    background:
-      radial-gradient(1200px 380px at 70% -120px, rgba(160, 75, 255, .22), transparent 70%),
-      radial-gradient(700px 300px at 10% -80px, rgba(160, 75, 255, .12), transparent 70%),
-      radial-gradient(ellipse at 50% 120%, rgba(0,0,0,.7), transparent 60%);
-  }
-  body::after {
-    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 100; opacity: .05;
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  }
+/* Same look as Rob Run Overlay's "Glass" theme: frosted dark cards, gold action color, purple glow,
+   Inter, rounded pills, small caps labels. */
+@font-face{font-family:Inter;font-weight:400;src:url(/fonts/inter-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:500;src:url(/fonts/inter-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:600;src:url(/fonts/inter-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:700;src:url(/fonts/inter-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:800;src:url(/fonts/inter-latin-800-normal.woff2) format("woff2")}
+:root{
+  --plate:rgba(255,255,255,.055);
+  --tile:rgba(255,255,255,.045);
+  --ink:#f1eff6;
+  --mut:#a6a2b3;
+  --red:#ff6b6b;
+  --lime:#ffc531;
+  --limeink:#1a1408;
+  --blue:#8fb4ff;
+  --orange:#ffb35c;
+  --purple:#c56be8;
+  --good:#6ee7a0;
+  --line:rgba(255,255,255,.085);
+  --body:Inter,"Segoe UI",sans-serif;
+  --gr:14px;
+  --gs:10px;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  color:var(--ink);font:13.5px/1.42 var(--body);display:flex;flex-direction:column;overflow:hidden;user-select:none;
+  background:
+    radial-gradient(120% 55% at 100% 0%,rgba(255,197,49,.13),transparent 60%),
+    radial-gradient(90% 50% at 0% 100%,rgba(197,107,232,.14),transparent 62%),
+    #16141b;
+}
+:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+button{font:600 12.5px/1 var(--body);color:var(--ink);min-height:30px;padding:0 13px;border-radius:99px;
+  border:1px solid var(--line);background:rgba(255,255,255,.07);cursor:pointer;transition:background .12s,border-color .12s}
+button:hover:not(:disabled){background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.16)}
+button:disabled{opacity:.4;cursor:default}
+.lime{background:var(--lime);color:var(--limeink);border-color:var(--lime);font-weight:700}
+.lime:hover:not(:disabled){background:#ffd35e;border-color:#ffd35e}
+.warn{color:var(--red);border-color:rgba(255,107,107,.35);background:rgba(255,107,107,.08)}
+.warn:hover:not(:disabled){background:rgba(255,107,107,.16);border-color:rgba(255,107,107,.5)}
+.cap{font:600 10.5px/1 var(--body);letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
+.sub{color:var(--mut);font-size:12.5px;margin:0}
+.fine{color:var(--mut);font-size:12px;margin:0}
+kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 5px;margin:0 2px;border-radius:6px;
+  font:600 11px/1 var(--body);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:var(--ink)}
 
-  .title {
-    font-family: var(--cond);
-    font-variation-settings: "wdth" 75, "wght" 700;
-    font-style: italic;
-    text-transform: uppercase;
-    letter-spacing: .01em;
-  }
-  .app { position: relative; z-index: 1; height: 100%; display: grid; grid-template-rows: 58px 1fr 38px; }
+/* top bar */
+.bar{flex:none;display:flex;align-items:center;gap:8px;padding:9px 10px 9px 14px;
+  background:rgba(255,255,255,.035);border-bottom:1px solid var(--line);backdrop-filter:blur(12px)}
+.hash,.logo{font:700 16px/1 var(--body);letter-spacing:-.01em}
+.mini{flex:1;font:600 13px/1 var(--body);color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini b{color:var(--lime);font-weight:600}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mut);margin-right:6px;vertical-align:1px}
+.dot.on{background:var(--good);box-shadow:0 0 8px rgba(110,231,160,.7)}
+.dot.wait{background:var(--orange)}
 
-  /* ------------------------------------------------ top bar */
-  header {
-    display: flex; align-items: center; gap: 14px; padding: 0 20px;
-    background: linear-gradient(#1a1a19, #151514);
-    border-bottom: 1px solid #000;
-    box-shadow: 0 1px 0 rgba(255,255,255,.03);
-  }
-  .logo {
-    width: 32px; height: 32px; border-radius: 5px; background: var(--yellow);
-    display: grid; place-items: center; box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 0 18px rgba(245,194,17,.25);
-  }
-  .logo svg { width: 22px; height: 22px; }
-  header h1 { margin: 0; font-size: 26px; line-height: 1; }
-  header h1 span { color: var(--yellow); }
-  .chips { margin-left: auto; display: flex; gap: 8px; }
-  .chip {
-    display: flex; align-items: center; gap: 7px; padding: 5px 10px;
-    background: var(--panel-2); border: 1px solid var(--slot-line);
-    font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em;
-    font-variation-settings: "wdth" 85, "wght" 600;
-  }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
-  .dot.on { background: var(--lime); box-shadow: 0 0 8px var(--lime); }
-  .dot.warn { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
-  .dot.bad { background: var(--red); box-shadow: 0 0 8px var(--red); }
+/* tabs */
+.tabs{flex:none;display:flex;gap:3px;padding:8px 10px 2px}
+.tabs button{flex:1;min-height:28px;border:0;border-radius:99px;background:transparent;color:var(--mut);padding:0 6px}
+.tabs button:hover{color:var(--ink);background:rgba(255,255,255,.06)}
+.tabs button[aria-selected=true]{color:var(--ink);background:rgba(255,255,255,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+.tabs button.dotted{position:relative}
+.tabs button.dotted::after{content:"";position:absolute;top:4px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--lime)}
 
-  /* ------------------------------------------------ layout */
-  main {
-    display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 14px;
-    padding: 14px 18px; min-height: 0;
-  }
-  .col { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
-  .col.right { overflow-y: auto; padding-right: 2px; }
-  .col.right::-webkit-scrollbar, .feed::-webkit-scrollbar { width: 6px; }
-  .col.right::-webkit-scrollbar-thumb, .feed::-webkit-scrollbar-thumb { background: #4a4a46; }
+main{flex:1;overflow-y:auto;padding:10px 12px 14px}
+main::-webkit-scrollbar{width:8px}
+main::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:99px}
+section[hidden],.plate[hidden]{display:none!important}
+.plate{background:var(--plate);border:1px solid var(--line);border-radius:var(--gr);padding:11px 13px;margin-bottom:10px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 6px 18px rgba(0,0,0,.18);animation:in .35s ease both}
+@keyframes in{from{opacity:0;transform:translateY(5px)}}
+.sect{font:700 16px/1.15 var(--body);letter-spacing:-.015em;margin:0}
+.btnrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.lrow{display:flex;justify-content:space-between;align-items:center;gap:8px}
 
-  .panel {
-    background: rgba(43, 43, 41, .94);
-    box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 0 0 1px rgba(255,255,255,.025);
-    animation: rise .45s cubic-bezier(.2,.8,.2,1) both;
-  }
-  .panel:nth-child(2) { animation-delay: .06s; }
-  .panel:nth-child(3) { animation-delay: .12s; }
-  .panel:nth-child(4) { animation-delay: .18s; }
-  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
-  .ph {
-    display: flex; align-items: baseline; justify-content: space-between;
-    padding: 12px 14px 8px;
-  }
-  .ph h2 { margin: 0; font-size: 22px; line-height: 1; }
-  .ph .meta { color: var(--muted); font-size: 12.5px; font-variation-settings: "wdth" 90, "wght" 500; }
-  .pb { padding: 2px 14px 14px; }
+/* status card (like the overlay's timer card) */
+.status{display:grid;gap:8px}
+.chip{display:inline-block;font:700 11.5px/1 var(--body);border-radius:99px;padding:4px 8px;background:var(--lime);color:var(--limeink);white-space:nowrap}
+.chip.dim{background:rgba(255,255,255,.1);color:var(--ink)}
+.chip.or{background:rgba(255,179,92,.18);color:var(--orange)}
+.chip.gr{background:rgba(110,231,160,.16);color:var(--good)}
+.tbig{font:700 40px/1 var(--body);letter-spacing:-.03em;margin:2px 0 0}
+.tbig.run{color:var(--lime)}
+.tbig.pause{color:var(--orange)}
+.hbar{position:relative;height:6px;border-radius:99px;background:rgba(255,255,255,.09);overflow:hidden}
+.hbar i{position:absolute;inset:0;border-radius:99px;background:rgba(255,255,255,.18)}
+.hbar.run i{background:linear-gradient(90deg,transparent,var(--lime) 40%,var(--lime) 60%,transparent);width:40%;animation:sweep 1.6s ease-in-out infinite}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+.hbar.pause i{background:var(--orange)}
+.doing{font-weight:600;font-size:13.5px}
+.err{display:none;border-left:2px solid var(--red);background:rgba(255,107,107,.08);border-radius:0 10px 10px 0;padding:8px 10px;color:#ffb0b0;font-size:12.5px}
+.err.show{display:block}
 
-  /* ------------------------------------------------ status hero (the "Ready" toast) */
-  .hero {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: stretch;
-    padding: 16px 18px 18px; position: relative; overflow: hidden; flex: none;
-    background: linear-gradient(100deg, rgba(20,20,19,.97), rgba(32,32,30,.95));
-  }
-  .hero .kicker {
-    display: flex; align-items: center; gap: 8px; color: var(--muted);
-    font-size: 12px; letter-spacing: .08em; text-transform: uppercase;
-    font-variation-settings: "wdth" 85, "wght" 600;
-  }
-  .leaf { width: 18px; height: 18px; border-radius: 50%; background: var(--yellow); display: grid; place-items: center; }
-  .leaf svg { width: 11px; height: 11px; }
-  .pill {
-    display: inline-block; padding: 2px 8px; border-radius: 9px; background: var(--yellow); color: #151515;
-    font-size: 11px; font-variation-settings: "wdth" 85, "wght" 700; letter-spacing: .02em;
-  }
-  .state {
-    font-size: 66px; line-height: .95; margin: 8px 0 10px; color: var(--yellow);
-    font-variation-settings: "wdth" 75, "wght" 700;
-    text-shadow: 0 0 28px rgba(245,194,17,.18);
-    text-transform: none; font-style: normal;
-  }
-  .state.paused { color: var(--orange); text-shadow: 0 0 28px rgba(232,145,58,.2); }
-  .state.stopped { color: #d9d8d2; text-shadow: none; }
-  .bar { height: 4px; background: rgba(245,194,17,.18); position: relative; overflow: hidden; }
-  .bar i { position: absolute; inset: 0; background: var(--yellow); transform-origin: left; }
-  .bar.run i { background: repeating-linear-gradient(90deg, var(--yellow) 0 36px, rgba(245,194,17,.35) 36px 54px); animation: march 1.1s linear infinite; inset: 0 -54px 0 0; }
-  @keyframes march { to { transform: translateX(-54px); } }
-  .bar.paused i { background: var(--orange); }
-  .bar.stopped i { background: #55554f; }
-  .sub { margin-top: 10px; color: var(--muted); font-size: 13.5px; line-height: 1.45; min-height: 40px; }
-  .sub b { color: var(--text); font-weight: normal; font-variation-settings: "wght" 600; }
+/* tiles */
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}
+.tile{background:var(--tile);border:1px solid var(--line);border-radius:12px;padding:9px 11px;display:grid;gap:5px}
+.tile b{font:700 24px/1 var(--body);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.tile b small{font-size:13px;color:var(--mut);font-weight:600;letter-spacing:0}
+.tile.pop{animation:pop .9s ease}
+@keyframes pop{0%{border-color:rgba(255,197,49,.8);background:rgba(255,197,49,.14)}}
 
-  .stats { display: grid; grid-template-columns: repeat(4, 86px); gap: 4px; align-content: center; }
-  .slot {
-    position: relative; height: 86px; background: var(--slot); box-shadow: inset 0 0 0 1px var(--slot-line);
-    padding: 8px 8px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden;
-  }
-  .slot.green { background: linear-gradient(160deg, var(--green-slot-2), var(--green-slot)); }
-  .slot.purple { background: linear-gradient(160deg, #7a3a99, #522370); }
-  .slot .lbl { font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; color: rgba(255,255,255,.62); font-variation-settings: "wdth" 80, "wght" 600; }
-  .slot .num { align-self: flex-end; font-size: 30px; line-height: 1; font-variation-settings: "wdth" 75, "wght" 700; text-shadow: 0 1px 0 rgba(0,0,0,.6); }
-  .slot .num small { font-size: 15px; color: rgba(255,255,255,.55); }
-  .slot svg { position: absolute; right: 7px; top: 7px; width: 15px; height: 15px; opacity: .35; }
-  .slot.flash { animation: flash .9s ease; }
-  @keyframes flash { 0% { box-shadow: inset 0 0 0 2px var(--lime), 0 0 18px rgba(198,239,58,.45); } 100% { box-shadow: inset 0 0 0 1px var(--slot-line); } }
+/* safe */
+.safe{display:grid;gap:6px;border-left:2px solid var(--lime);border-radius:0 var(--gr) var(--gr) 0;background:rgba(255,197,49,.06)}
+.money{min-height:34px;display:flex;align-items:center;font:700 32px/1 var(--body);letter-spacing:-.03em;color:var(--lime);font-variant-numeric:tabular-nums}
+.money img{height:24px;display:none}
 
-  .error {
-    display: none; margin-top: 12px; padding: 9px 12px; background: rgba(224,83,63,.14);
-    border-left: 3px solid var(--red); color: #ffb3a7; font-size: 13.5px;
-  }
-  .error.show { display: block; }
+/* steps (like the overlay's welcome card) */
+.wel{background:linear-gradient(135deg,rgba(255,197,49,.1),rgba(255,255,255,.04))}
+.wel-h{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+.wel-h img{width:36px;height:36px;border-radius:12px}
+.wel-sub{display:block;color:var(--mut);font-size:12.5px;font-weight:500}
+ol.steps{margin:0;padding:0;list-style:none;counter-reset:s;display:grid;gap:7px}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:18px 1fr;gap:6px;line-height:1.45}
+ol.steps li::before{content:counter(s) ".";font:800 italic 15px/1.3 var(--body);color:var(--lime)}
+ol.steps b{font-weight:700}
 
-  /* ------------------------------------------------ live view */
-  .live { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  .view {
-    position: relative; flex: 1 1 auto; min-height: 120px; margin: 0 14px 14px; background: #0b0b0a;
-    display: grid; place-items: center; overflow: hidden;
-  }
-  .view img { width: 100%; height: 100%; object-fit: contain; display: block; }
-  .view .empty { color: var(--dim); font-size: 14px; text-align: center; line-height: 1.6; }
-  .corner { position: absolute; width: 18px; height: 18px; border: 2px solid var(--lime); opacity: .8; }
-  .corner.tl { top: 8px; left: 8px; border-right: 0; border-bottom: 0; }
-  .corner.tr { top: 8px; right: 8px; border-left: 0; border-bottom: 0; }
-  .corner.bl { bottom: 8px; left: 8px; border-right: 0; border-top: 0; }
-  .corner.br { bottom: 8px; right: 8px; border-left: 0; border-top: 0; }
-  .rec { position: absolute; top: 12px; left: 34px; display: none; align-items: center; gap: 6px; font-size: 11px; letter-spacing: .1em; color: #fff; text-shadow: 0 1px 2px #000; font-variation-settings: "wdth" 80, "wght" 700; }
-  .rec.show { display: flex; }
-  .rec .dot { background: var(--red); box-shadow: 0 0 8px var(--red); animation: blink 1.2s steps(2) infinite; }
-  @keyframes blink { 50% { opacity: .2; } }
+/* activity */
+.view{position:relative;border-radius:12px;overflow:hidden;background:#0d0c11;border:1px solid var(--line);aspect-ratio:16/9;display:grid;place-items:center}
+.view img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+.view .empty{color:var(--mut);font-size:12.5px;text-align:center;padding:10px}
+.live{position:absolute;top:8px;left:8px;display:none}
+.live.show{display:inline-block}
+.feed{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.feed li{display:grid;grid-template-columns:40px 1fr;gap:8px;align-items:baseline;background:var(--tile);border:1px solid var(--line);
+  border-radius:12px;padding:8px 10px;font-weight:600}
+.feed li .t{font:600 11px/1 var(--body);color:var(--mut);font-variant-numeric:tabular-nums}
+.feed li.good{border-left:2px solid var(--good)}
+.feed li.warn{border-left:2px solid var(--orange)}
+.feed li.bad{border-left:2px solid var(--red);color:#ffb0b0}
+.feed li.idle{border-left:2px solid var(--blue)}
+.feed li:first-child{animation:in .3s ease}
+.feed .none{display:block;color:var(--mut);font-weight:500;background:none;border:0;padding:4px 2px}
 
-  .split { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; flex: 1 1 auto; min-height: 0; }
-  .activity { display: flex; flex-direction: column; min-height: 0; }
-  .feed { list-style: none; margin: 0; padding: 0 8px 10px 14px; overflow-y: auto; flex: 1 1 auto; }
-  .feed li { display: grid; grid-template-columns: 42px 10px 1fr; align-items: baseline; gap: 6px; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,.04); font-size: 13.5px; }
-  .feed li:first-child { animation: newrow .5s ease; }
-  @keyframes newrow { from { background: rgba(198,239,58,.08); } }
-  .feed .t { color: var(--dim); font-variant-numeric: tabular-nums; font-size: 12px; }
-  .feed .k { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); transform: translateY(-1px); }
-  .feed .good .k { background: var(--lime); }
-  .feed .warn .k { background: var(--yellow); }
-  .feed .bad .k { background: var(--red); }
-  .feed .idle .k { background: var(--uv); }
-  .feed .bad { color: #ffb3a7; }
-  .feed .empty { display: block; color: var(--dim); border: 0; padding: 10px 0; }
+/* settings */
+.set{display:grid;gap:9px}
+.srow{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+.srow .l{font-weight:600}
+.srow .h{display:block;color:var(--mut);font-size:12px;font-weight:400}
+.num{display:flex;align-items:center;gap:6px}
+.num input{width:64px;height:30px;border-radius:var(--gs);border:1px solid var(--line);background:rgba(255,255,255,.06);
+  color:var(--ink);font:600 13.5px var(--body);text-align:center;font-variant-numeric:tabular-nums}
+.num input:focus{outline:none;border-color:rgba(255,197,49,.6)}
+.num input::-webkit-inner-spin-button{display:none}
+.num span{color:var(--mut);font-size:12px;width:30px}
+.chk{display:flex;gap:9px;align-items:flex-start;font-size:13px;cursor:pointer}
+.chk input{width:16px;height:16px;margin:1px 0 0;accent-color:var(--lime);flex:none}
+.chk .h{display:block;color:var(--mut);font-size:12px}
+hr{border:0;border-top:1px solid var(--line);margin:2px 0}
 
-  /* ------------------------------------------------ menu (GROW TABLE style) */
-  .menu { padding: 2px 14px 14px; display: grid; gap: 6px; }
-  .opt {
-    display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 10px;
-    background: #222220; border: 2px solid transparent; padding: 9px 12px 9px 8px; cursor: pointer;
-    color: var(--text); font: inherit; text-align: left; transition: background .12s, border-color .12s, transform .08s;
-  }
-  .opt:hover:not(:disabled) { background: #2a2a28; border-color: rgba(198,239,58,.45); }
-  .opt:active:not(:disabled) { transform: translateY(1px); }
-  .opt.primary { border-color: var(--lime); background: #262624; }
-  .opt:disabled { opacity: .38; cursor: default; }
-  .opt .name { font-size: 17px; font-variation-settings: "wdth" 85, "wght" 600; }
-  .opt .desc { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; font-variation-settings: "wdth" 90, "wght" 400; }
-  .key {
-    display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px;
-    background: #121211; border: 1px solid #55554f; color: #d8d7d1; font-size: 11.5px;
-    font-variation-settings: "wdth" 80, "wght" 700; letter-spacing: .02em;
-  }
-  .opt .key { justify-self: center; }
-  .opt.danger:hover:not(:disabled) { border-color: rgba(224,83,63,.6); }
+/* base */
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.facts .tile b{font-size:17px}
+.facts .tile.yes b{color:var(--good)}
 
-  /* ------------------------------------------------ safe */
-  .safe-head { background: var(--head); display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; min-height: 48px; }
-  .safe-head h2 { margin: 0; font-size: 22px; }
-  .safe-head img { height: 30px; image-rendering: auto; filter: contrast(1.05); display: none; }
-  .safe-head .none { color: var(--muted); font-size: 12.5px; }
-  .safe-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; padding: 10px 14px 4px; }
-  .safe-grid i { aspect-ratio: 1; background: var(--slot); box-shadow: inset 0 0 0 1px var(--slot-line); }
-  .safe-grid i.f { background: linear-gradient(160deg, var(--green-slot-2), var(--green-slot)); }
-  .safe-foot { display: flex; justify-content: space-between; padding: 8px 14px 13px; color: var(--muted); font-size: 12.5px; }
-  .safe-foot b { color: var(--text); font-weight: normal; font-variation-settings: "wght" 600; }
-
-  /* ------------------------------------------------ settings */
-  .set { display: grid; gap: 2px; padding: 2px 14px 6px; }
-  .row { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.04); }
-  .row .l { font-size: 14px; font-variation-settings: "wdth" 90, "wght" 500; }
-  .row .h { display: block; color: var(--dim); font-size: 11.5px; margin-top: 1px; }
-  .step { display: grid; grid-template-columns: 26px 54px 26px; height: 28px; }
-  .step button {
-    background: #1b1b1a; border: 1px solid #47473f; color: var(--text); cursor: pointer; font: inherit; font-size: 15px; line-height: 1;
-  }
-  .step button:hover { border-color: var(--lime-dim); color: var(--lime); }
-  .step input {
-    width: 100%; border: 1px solid #47473f; border-left: 0; border-right: 0; background: #121211; color: var(--text);
-    text-align: center; font: inherit; font-size: 14px; font-variation-settings: "wdth" 85, "wght" 600; outline: none;
-    font-variant-numeric: tabular-nums; -moz-appearance: textfield;
-  }
-  .step input::-webkit-inner-spin-button { display: none; }
-  .step input:focus { background: #191918; box-shadow: inset 0 -2px 0 var(--lime); }
-  .tog { position: relative; width: 28px; height: 28px; cursor: pointer; }
-  .tog input { position: absolute; opacity: 0; }
-  .tog span { position: absolute; inset: 0; background: var(--slot); box-shadow: inset 0 0 0 1px #47473f; transition: background .15s; }
-  .tog input:checked + span { background: linear-gradient(160deg, var(--green-slot-2), var(--green-slot)); box-shadow: inset 0 0 0 1px var(--lime-dim); }
-  .tog input:checked + span::after {
-    content: ""; position: absolute; left: 9px; top: 4px; width: 7px; height: 14px; border: solid var(--lime);
-    border-width: 0 3px 3px 0; transform: rotate(45deg);
-  }
-  .tog input:focus-visible + span { outline: 2px solid var(--lime); outline-offset: 2px; }
-  .set-actions { display: flex; gap: 6px; padding: 8px 14px 14px; align-items: center; }
-  .btn {
-    display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; cursor: pointer;
-    background: #222220; border: 2px solid transparent; color: var(--text); font: inherit; font-size: 14px;
-    font-variation-settings: "wdth" 85, "wght" 600;
-  }
-  .btn:hover { border-color: rgba(198,239,58,.45); }
-  .btn.save.dirty { border-color: var(--lime); }
-  .note { color: var(--muted); font-size: 12px; margin-left: auto; text-align: right; }
-  .note.ok { color: var(--lime); }
-
-  .base { padding: 2px 14px 14px; }
-  .base .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 10px; }
-  .fact { background: var(--slot); box-shadow: inset 0 0 0 1px var(--slot-line); padding: 8px; }
-  .fact b { display: block; font-size: 20px; font-variation-settings: "wdth" 75, "wght" 700; }
-  .fact span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
-  .fact.yes b { color: var(--lime); }
-  .base p { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
-
-  /* ------------------------------------------------ footer hint bar */
-  footer {
-    display: flex; align-items: center; gap: 18px; padding: 0 20px; color: var(--muted); font-size: 12.5px;
-    background: #151514; border-top: 1px solid #000;
-  }
-  footer .hint { display: flex; align-items: center; gap: 7px; text-transform: uppercase; letter-spacing: .05em; font-variation-settings: "wdth" 85, "wght" 600; }
-  footer .right { margin-left: auto; color: var(--dim); text-transform: none; letter-spacing: 0; }
-
-  /* ------------------------------------------------ modal */
-  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; place-items: center; z-index: 50; backdrop-filter: blur(2px); }
-  .scrim.show { display: grid; }
-  .modal { width: 420px; background: var(--panel); box-shadow: 0 20px 60px rgba(0,0,0,.6); animation: rise .25s ease both; }
-  .modal .safe-head { justify-content: flex-start; }
-  .modal p { margin: 0; padding: 14px; color: var(--muted); line-height: 1.5; font-size: 14px; }
-  .modal p b { color: var(--text); font-weight: normal; font-variation-settings: "wght" 600; }
-  .modal .acts { display: flex; justify-content: flex-end; gap: 6px; padding: 0 14px 14px; }
-
-  .toast {
-    position: fixed; left: 50%; bottom: 52px; transform: translate(-50%, 20px); opacity: 0; transition: .25s;
-    background: #1a1a19; border-left: 3px solid var(--lime); padding: 10px 16px; z-index: 60; font-size: 14px;
-    box-shadow: 0 10px 30px rgba(0,0,0,.5);
-  }
-  .toast.show { opacity: 1; transform: translate(-50%, 0); }
-  .toast.bad { border-color: var(--red); }
-
-  @media (max-width: 1020px) {
-    main { grid-template-columns: 1fr; overflow-y: auto; }
-    .col.right { overflow: visible; }
-    .hero { grid-template-columns: 1fr; }
-    .split { grid-template-columns: 1fr; }
-    .live { min-height: 300px; }
-    .activity { min-height: 260px; max-height: 420px; }
-  }
-  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+/* modal + toast */
+.back{position:fixed;inset:0;background:rgba(10,9,14,.5);backdrop-filter:blur(6px);display:none;place-items:center;z-index:20;padding:20px}
+.back.show{display:grid}
+.panel{width:100%;max-width:380px;background:rgba(26,24,32,.96);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:14px;
+  box-shadow:0 14px 34px rgba(0,0,0,.55);animation:in .2s ease}
+.panel p{margin:8px 0 12px;color:var(--mut)}
+.panel p b{color:var(--ink)}
+.toast{position:fixed;left:50%;bottom:16px;transform:translate(-50%,12px);opacity:0;transition:.22s;z-index:30;
+  background:rgba(26,24,32,.97);border:1px solid rgba(255,255,255,.12);border-radius:99px;padding:9px 16px;font-weight:600;white-space:nowrap;
+  box-shadow:0 10px 26px rgba(0,0,0,.45)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.bad{color:var(--red)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<div class="app">
-  <header>
-    <div class="logo" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="#151515" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 21c-4.4 0-7-2.6-7-6 0-3.7 3.2-6.4 4.5-8.5M12 21c4.4 0 7-2.6 7-6 0-3.7-3.2-6.4-4.5-8.5M9.5 6.5h5L13 3h-2z"/>
-        <path d="M14 11.5c-.6-.7-1.3-1-2.2-1-1.2 0-2 .6-2 1.5 0 2 4.4 1 4.4 3.1 0 .9-.9 1.6-2.2 1.6-1 0-1.8-.4-2.4-1.1M12 9.5v1M12 16.7v1"/>
-      </svg>
+<header class="bar">
+  <span class="hash" aria-hidden="true">#</span>
+  <span class="logo">ROB RUN</span>
+  <span class="mini"><span class="dot" id="dot"></span><span id="miniText">Farm bot · stopped</span></span>
+</header>
+
+<nav class="tabs" aria-label="Sections">
+  <button type="button" data-tab="farm" aria-selected="true">Farm</button>
+  <button type="button" data-tab="activity" aria-selected="false">Activity</button>
+  <button type="button" data-tab="settings" aria-selected="false">Settings</button>
+  <button type="button" data-tab="base" aria-selected="false">Base</button>
+</nav>
+
+<main>
+  <!-- FARM -->
+  <section data-pane="farm">
+    <div class="plate wel" id="howto">
+      <div class="wel-h"><img src="/icon.png" alt=""><span><span class="sect">Rob Run Farm Bot</span><span class="wel-sub">Harvests your grow room and fills your safe.</span></span></div>
+      <ol class="steps">
+        <li><span><b>Run ROB RUN in Borderless Windowed</b>, at a 16:9 resolution.</span></li>
+        <li><span><b>Stand in your grow room</b>, then press <b>Start farming</b>.</span></li>
+        <li><span><b>Hands off the game.</b> <kbd>F8</kbd> stops it and <kbd>Pause</kbd> pauses it, even from inside the game.</span></li>
+      </ol>
     </div>
-    <h1 class="title">Rob Run <span>Farm Bot</span></h1>
-    <div class="chips">
-      <div class="chip" title="Whether the bot is running"><i class="dot" id="dotBot"></i><span id="chipBot">Bot stopped</span></div>
-      <div class="chip" title="Weed farm upgrades"><i class="dot on" style="background:var(--uv);box-shadow:0 0 8px var(--uv)"></i>Grow room</div>
+
+    <div class="plate status">
+      <div class="lrow"><span class="cap">Farm bot</span><span class="chip dim" id="chip">Stopped</span></div>
+      <div class="tbig" id="state">Stopped</div>
+      <div class="hbar" id="bar"><i></i></div>
+      <div><div class="doing" id="doing">Ready when you are.</div><p class="sub" id="lastH"></p></div>
+      <div class="err" id="err"></div>
+      <div class="btnrow">
+        <button type="button" class="lime" id="bStart">Start farming</button>
+        <button type="button" id="bPause" disabled>Pause</button>
+        <button type="button" class="warn" id="bStop" disabled>Stop</button>
+        <button type="button" id="bDeposit">Deposit now</button>
+      </div>
     </div>
-  </header>
 
-  <main>
-    <section class="col">
-      <div class="panel hero">
-        <div>
-          <div class="kicker"><span class="leaf"><svg viewBox="0 0 24 24" fill="#151515"><path d="M12 2c1.5 3 1.8 6 .9 9 2-2 4.6-3.2 7.6-3.4-1.4 3-3.6 5-6.6 5.8 2 .4 3.7 1.3 5.1 2.8-2.6.6-5 .2-7-1.2V22h-2v-7c-2 1.4-4.4 1.8-7 1.2 1.4-1.5 3.1-2.4 5.1-2.8-3-.8-5.2-2.8-6.6-5.8 3 .2 5.6 1.4 7.6 3.4-.9-3-.6-6 .9-9z"/></svg></span>
-            Grow room <span class="pill" id="pill">Idle</span></div>
-          <div class="state title" id="state">Stopped</div>
-          <div class="bar" id="bar"><i></i></div>
-          <div class="sub" id="sub">Open ROB RUN, stand in your grow room, then press <b>Start farming</b>.</div>
-          <div class="error" id="error"></div>
-        </div>
-        <div class="stats">
-          <div class="slot green" id="sHarv"><span class="lbl">Harvests</span><span class="num" id="vHarv">0</span>
-            <svg viewBox="0 0 24 24" fill="#fff"><path d="M12 2c1.5 3 1.8 6 .9 9 2-2 4.6-3.2 7.6-3.4-1.4 3-3.6 5-6.6 5.8 2 .4 3.7 1.3 5.1 2.8-2.6.6-5 .2-7-1.2V22h-2v-7c-2 1.4-4.4 1.8-7 1.2 1.4-1.5 3.1-2.4 5.1-2.8-3-.8-5.2-2.8-6.6-5.8 3 .2 5.6 1.4 7.6 3.4-.9-3-.6-6 .9-9z"/></svg></div>
-          <div class="slot green" id="sDep"><span class="lbl">Deposits</span><span class="num" id="vDep">0</span>
-            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="4"/><path d="M12 8v1M12 15v1M8 12h1M15 12h1"/></svg></div>
-          <div class="slot purple"><span class="lbl">Bag free</span><span class="num" id="vBag">–</span>
-            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><path d="M4 9h16l-1.5 11h-13zM8 9V6a4 4 0 0 1 8 0v3"/></svg></div>
-          <div class="slot"><span class="lbl">Running</span><span class="num" id="vTime">0:00</span>
-            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M10 2h4"/></svg></div>
-        </div>
-      </div>
-
-      <div class="split">
-        <div class="panel live">
-          <div class="ph"><h2 class="title">Live view</h2><span class="meta">what the bot sees</span></div>
-          <div class="view" id="view">
-            <div class="empty" id="viewEmpty">No picture yet.<br>It shows up once the bot is running.</div>
-            <img id="frame" alt="" style="display:none">
-            <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
-            <div class="rec" id="rec"><i class="dot"></i>LIVE</div>
-          </div>
-        </div>
-        <div class="panel activity">
-          <div class="ph"><h2 class="title">Activity</h2><button class="btn" id="btnLog" style="padding:3px 8px;font-size:12px">Full log</button></div>
-          <ul class="feed" id="feed"><li class="empty">Nothing yet.</li></ul>
-        </div>
-      </div>
-    </section>
-
-    <aside class="col right">
-      <div class="panel">
-        <div class="ph"><h2 class="title">Controls</h2><span class="meta" id="ctlMeta">ready</span></div>
-        <div class="menu">
-          <button class="opt primary" id="bStart"><span class="key">E</span><span><span class="name">Start farming</span><span class="desc">Harvests every ready table, deposits into the safe</span></span></button>
-          <button class="opt" id="bPause" disabled><span class="key">P</span><span><span class="name" id="pauseName">Pause</span><span class="desc" id="pauseDesc">Finishes its current step, then waits</span></span></button>
-          <button class="opt danger" id="bStop" disabled><span class="key">F8</span><span><span class="name">Stop</span><span class="desc">Stops right away (F8 works from inside the game too)</span></span></button>
-          <button class="opt" id="bDeposit"><span class="key">D</span><span><span class="name">Deposit now</span><span class="desc">Walks to the safe once and empties the bag</span></span></button>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="safe-head"><h2 class="title">Large safe</h2><img id="safeImg" alt="safe value"><span class="none" id="safeNone">not opened yet</span></div>
-        <div class="safe-grid" id="safeGrid"></div>
-        <div class="safe-foot"><span>Last seen <b id="safeSeen">–</b></span><span>This session <b id="earned">$0</b> <span style="color:var(--dim)">est.</span></span></div>
-      </div>
-
-      <div class="panel">
-        <div class="ph"><h2 class="title">Settings</h2><span class="meta">saved on this PC</span></div>
-        <div class="set" id="settings"></div>
-        <div class="set-actions">
-          <button class="btn save" id="bSave"><span class="key">S</span>Save</button>
-          <button class="btn" id="bReset">Defaults</button>
-          <span class="note" id="setNote"></span>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="ph"><h2 class="title">My base</h2><span class="meta">learned while farming</span></div>
-        <div class="base">
-          <div class="facts">
-            <div class="fact" id="fTables"><b>0</b><span>Table spots</span></div>
-            <div class="fact" id="fSafe"><b>–</b><span>Safe found</span></div>
-            <div class="fact" id="fMap"><b>–</b><span>Map learned</span></div>
-          </div>
-          <p>The bot learns where your tables and safe are from its first harvests and deposits. If you move to a new base, forget the old one so it learns again.</p>
-          <button class="btn" id="bForget">Forget my base</button>
-        </div>
-      </div>
-    </aside>
-  </main>
-
-  <footer>
-    <span class="hint"><span class="key">F8</span>Stop</span>
-    <span class="hint"><span class="key">Pause</span>Pause / resume</span>
-    <span class="hint">Keep your hands off the game while it farms</span>
-    <span class="right">Closing this window stops the bot</span>
-  </footer>
-</div>
-
-<div class="scrim" id="scrim">
-  <div class="modal">
-    <div class="safe-head"><h2 class="title" id="mTitle">Are you sure?</h2></div>
-    <p id="mText"></p>
-    <div class="acts">
-      <button class="btn" id="mNo"><span class="key">Esc</span>Cancel</button>
-      <button class="btn save dirty" id="mYes"><span class="key">E</span><span id="mYesText">Confirm</span></button>
+    <div class="tiles">
+      <div class="tile" id="tH"><span class="cap">Harvests</span><b id="vH">0</b></div>
+      <div class="tile" id="tD"><span class="cap">Deposits</span><b id="vD">0</b></div>
+      <div class="tile"><span class="cap">Bag free</span><b id="vB">–</b></div>
+      <div class="tile"><span class="cap">Running</span><b id="vT">0:00</b></div>
     </div>
-  </div>
-</div>
+
+    <div class="plate safe">
+      <div class="lrow"><span class="cap">Large safe</span><span class="cap" id="safeSeen">not opened yet</span></div>
+      <div class="money"><span id="safeVal"></span><img id="safeImg" alt="safe value"><span id="safeNone" class="sub">Shows after the bot's first deposit.</span></div>
+      <p class="sub">This session about <b style="color:var(--ink)" id="earned">$0</b> <span style="opacity:.7">(est. $50k per harvest)</span></p>
+    </div>
+  </section>
+
+  <!-- ACTIVITY -->
+  <section data-pane="activity" hidden>
+    <div class="plate">
+      <div class="lrow" style="margin-bottom:8px"><span class="sect">Live view</span><span class="cap">what the bot sees</span></div>
+      <div class="view"><span class="empty" id="viewEmpty">Shows up once the bot is running.</span><img id="frame" alt=""><span class="chip gr live" id="live">● Live</span></div>
+    </div>
+    <div class="plate">
+      <div class="lrow" style="margin-bottom:8px"><span class="sect">Activity</span><button type="button" id="bLog">Full log</button></div>
+      <ul class="feed" id="feed"><li class="none">Nothing yet.</li></ul>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section data-pane="settings" hidden>
+    <div class="plate set" id="settings"></div>
+    <div class="btnrow" style="margin-bottom:8px">
+      <button type="button" class="lime" id="bSave">Save</button>
+      <button type="button" id="bReset">Defaults</button>
+      <span class="sub" id="setNote"></span>
+    </div>
+    <p class="fine" style="margin-bottom:10px">Changes are used the next time you press Start farming.</p>
+  </section>
+
+  <!-- BASE -->
+  <section data-pane="base" hidden>
+    <div class="plate">
+      <span class="sect">Your base</span>
+      <p class="sub" style="margin:4px 0 10px">The bot learns your base by itself while it farms: how your building sits on the minimap, where your tables are, and where your safe is.</p>
+      <div class="facts">
+        <div class="tile" id="fT"><span class="cap">Tables</span><b>0</b></div>
+        <div class="tile" id="fS"><span class="cap">Safe</span><b>–</b></div>
+        <div class="tile" id="fM"><span class="cap">Map</span><b>–</b></div>
+      </div>
+    </div>
+    <div class="plate">
+      <span class="sect">Moved base?</span>
+      <p class="sub" style="margin:4px 0 10px">Forget the old one and the bot learns the new one from its next harvests and safe trip.</p>
+      <button type="button" class="warn" id="bForget">Forget my base</button>
+    </div>
+  </section>
+
+  <p class="fine">Unofficial fan tool, not made by Kefir. It plays the game for you, so use it at your own risk. Closing this window stops the bot.</p>
+</main>
+
+<div class="back" id="back"><div class="panel">
+  <span class="sect" id="mTitle"></span><p id="mText"></p>
+  <div class="btnrow" style="justify-content:flex-end"><button type="button" id="mNo">Cancel</button><button type="button" class="warn" id="mYes">Confirm</button></div>
+</div></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -439,186 +289,147 @@ const api = (path, body) => fetch(path, {
   headers: { "X-App-Token": TOKEN, "Content-Type": "application/json" },
   body: body === undefined ? undefined : JSON.stringify(body),
 }).then(r => r.json());
-const HARVEST_VALUE = 50000; // about $50k per harvest (6 tables ~ $300k)
+const HARVEST_VALUE = 50000;
+
+// tabs
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x === b));
+  document.querySelectorAll("[data-pane]").forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab);
+  if (b.dataset.tab === "activity") b.classList.remove("dotted");
+  document.querySelector("main").scrollTop = 0;
+});
 
 const FIELDS = [
-  { k: "idle_wait_min", l: "Wait when nothing is ready", h: "Minutes between checks", min: 1, max: 120, unit: "min" },
-  { k: "tour_every_min", l: "Walk round the tables every", h: "Finds tables too far to see", min: 1, max: 120, unit: "min" },
-  { k: "bag_every", l: "Check the bag every", h: "Harvests between bag checks", min: 1, max: 50 },
-  { k: "min_free", l: "Go to the safe at", h: "Free bag slots left", min: 1, max: 20 },
-  { k: "max_harvests", l: "Stop after", h: "Harvests, then the bot stops", min: 1, max: 100000 },
-  { k: "fast_harvest", l: "Fast harvest", h: "Move on the moment a harvest is done", bool: true },
+  { k: "idle_wait_min", l: "Wait when nothing is ready", h: "Minutes between checks", min: 1, max: 120, u: "min" },
+  { k: "tour_every_min", l: "Walk round the tables every", h: "Finds tables too far to see", min: 1, max: 120, u: "min" },
+  { k: "bag_every", l: "Check the bag every", h: "Harvests between bag checks", min: 1, max: 50, u: "" },
+  { k: "min_free", l: "Go to the safe at", h: "Free bag slots left", min: 1, max: 20, u: "slots" },
+  { k: "max_harvests", l: "Stop after", h: "Harvests, then the bot stops", min: 1, max: 100000, u: "" },
+  { sep: true },
+  { k: "fast_harvest", l: "Fast harvest", h: "Move on the moment a harvest finishes", bool: true },
   { k: "idle_bank", l: "Deposit while waiting", h: "Empty the bag into the safe in downtime", bool: true },
-  { k: "visit_tables", l: "Visit every table", h: "Walk round when no ready icon is in view", bool: true },
+  { k: "visit_tables", l: "Visit every table", h: "Walk round when no ready plant is in view", bool: true },
 ];
-let S = null, saved = null, dirty = false, last = {}, safeStamp = null;
+let saved = null, dirty = false, last = {}, safeStamp = null, feedSig = "";
 
 function buildSettings(s) {
-  const box = $("settings"); box.innerHTML = "";
-  for (const f of FIELDS) {
-    const row = document.createElement("div"); row.className = "row";
-    row.innerHTML = `<span><span class="l">${f.l}</span><span class="h">${f.h}</span></span>`;
-    if (f.bool) {
-      row.insertAdjacentHTML("beforeend", `<label class="tog"><input type="checkbox" data-k="${f.k}" ${s[f.k] ? "checked" : ""}><span></span></label>`);
-    } else {
-      row.insertAdjacentHTML("beforeend", `<div class="step"><button data-d="-1" data-k="${f.k}" aria-label="less">−</button><input data-k="${f.k}" type="number" min="${f.min}" max="${f.max}" value="${s[f.k]}"><button data-d="1" data-k="${f.k}" aria-label="more">+</button></div>`);
-    }
-    box.appendChild(row);
-  }
-  box.querySelectorAll("input").forEach(i => i.addEventListener("input", markDirty));
-  box.querySelectorAll(".step button").forEach(b => b.addEventListener("click", () => {
-    const f = FIELDS.find(x => x.k === b.dataset.k), inp = box.querySelector(`input[data-k="${f.k}"]`);
-    const step = f.k === "max_harvests" ? 50 : 1;
-    inp.value = Math.max(f.min, Math.min(f.max, (+inp.value || 0) + step * +b.dataset.d)); markDirty();
-  }));
+  $("settings").innerHTML = FIELDS.map(f => f.sep ? "<hr>" : f.bool
+    ? `<label class="chk"><input type="checkbox" data-k="${f.k}" ${s[f.k] ? "checked" : ""}><span><b style="font-weight:600">${f.l}</b><span class="h">${f.h}</span></span></label>`
+    : `<div class="srow"><span><span class="l">${f.l}</span><span class="h">${f.h}</span></span><span class="num"><input type="number" data-k="${f.k}" min="${f.min}" max="${f.max}" value="${s[f.k]}"><span>${f.u}</span></span></div>`
+  ).join("");
+  $("settings").querySelectorAll("input").forEach(i => i.addEventListener("input", markDirty));
 }
-function readSettings() {
-  const o = {};
-  $("settings").querySelectorAll("input").forEach(i => { o[i.dataset.k] = i.type === "checkbox" ? i.checked : +i.value; });
-  return o;
-}
-function markDirty() {
-  dirty = JSON.stringify(readSettings()) !== JSON.stringify(saved);
-  $("bSave").classList.toggle("dirty", dirty);
-  $("setNote").className = "note"; $("setNote").textContent = dirty ? "unsaved changes" : "";
-}
+const readSettings = () => { const o = {}; $("settings").querySelectorAll("input").forEach(i => o[i.dataset.k] = i.type === "checkbox" ? i.checked : +i.value); return o; };
+function markDirty() { dirty = JSON.stringify(readSettings()) !== JSON.stringify(saved); $("setNote").textContent = dirty ? "Unsaved changes" : ""; }
 async function saveSettings() {
-  const r = await api("/api/settings", readSettings());
-  saved = r.settings; buildSettings(saved); dirty = false; $("bSave").classList.remove("dirty");
-  $("setNote").className = "note ok";
-  $("setNote").textContent = last.state && last.state !== "stopped" ? "Saved. Used next time you press Start" : "Saved";
+  const r = await api("/api/settings", readSettings()); saved = r.settings; buildSettings(saved); dirty = false;
+  $("setNote").textContent = "Saved"; toast("Settings saved");
 }
 
-function toast(msg, bad) {
-  const t = $("toast"); t.textContent = msg; t.className = "toast show" + (bad ? " bad" : "");
-  clearTimeout(t._h); t._h = setTimeout(() => t.className = "toast", 2600);
-}
-function confirmBox(title, html, yes) {
+function toast(msg, bad) { const t = $("toast"); t.textContent = msg; t.className = "toast show" + (bad ? " bad" : ""); clearTimeout(t._h); t._h = setTimeout(() => t.className = "toast", 2400); }
+function ask(title, html, yes) {
   return new Promise(res => {
-    $("mTitle").textContent = title; $("mText").innerHTML = html; $("mYesText").textContent = yes;
-    $("scrim").classList.add("show");
-    const done = v => { $("scrim").classList.remove("show"); document.removeEventListener("keydown", key); res(v); };
-    const key = e => { if (e.key === "Escape") done(false); if (e.key.toLowerCase() === "e" || e.key === "Enter") done(true); };
-    $("mYes").onclick = () => done(true); $("mNo").onclick = () => done(false);
-    document.addEventListener("keydown", key);
+    $("mTitle").textContent = title; $("mText").innerHTML = html; $("mYes").textContent = yes; $("back").classList.add("show");
+    const done = v => { $("back").classList.remove("show"); document.removeEventListener("keydown", k); res(v); };
+    const k = e => { if (e.key === "Escape") done(false); };
+    $("mYes").onclick = () => done(true); $("mNo").onclick = () => done(false); document.addEventListener("keydown", k);
   });
 }
-
-const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
-  return h ? `${h}:${String(m).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
+const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}:${String(x).padStart(2, "0")}`; };
 const money = n => "$" + n.toLocaleString("en-US");
 const esc = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 
-const STATE = {
-  stopped: { word: "Stopped", pill: "Idle", chip: "Bot stopped", dot: "" },
-  starting: { word: "Starting", pill: "Loading", chip: "Starting", dot: "warn" },
-  farming: { word: "Farming", pill: "Harvest", chip: "Bot running", dot: "on" },
-  paused: { word: "Paused", pill: "Paused", chip: "Bot paused", dot: "warn" },
+const ST = {
+  stopped:  { word: "Stopped",  chip: ["dim", "Stopped"], mini: "stopped",  dot: "" },
+  starting: { word: "Starting", chip: ["or", "Starting"], mini: "starting", dot: "wait" },
+  farming:  { word: "Farming",  chip: ["", "Running"],    mini: "farming",  dot: "on" },
+  paused:   { word: "Paused",   chip: ["or", "Paused"],   mini: "paused",   dot: "wait" },
 };
 
 function render(s) {
-  const st = s.state, info = STATE[st];
-  const word = st === "farming" && s.mode === "deposit" ? "Depositing" : info.word;
-  $("state").textContent = word;
-  $("state").className = "state title " + (st === "paused" ? "paused" : st === "stopped" ? "stopped" : "");
-  $("bar").className = "bar " + (st === "farming" || st === "starting" ? "run" : st);
-  $("pill").textContent = info.pill;
-  $("chipBot").textContent = info.chip; $("dotBot").className = "dot " + info.dot;
+  const st = s.state, i = ST[st], running = st !== "stopped";
+  $("state").textContent = running && s.mode === "deposit" && st === "farming" ? "Depositing" : i.word;
+  $("state").className = "tbig " + (st === "farming" || st === "starting" ? "run" : st === "paused" ? "pause" : "");
+  $("bar").className = "hbar " + (st === "farming" || st === "starting" ? "run" : st === "paused" ? "pause" : "");
+  $("chip").className = "chip " + i.chip[0]; $("chip").textContent = i.chip[1];
+  $("dot").className = "dot " + i.dot;
+  $("miniText").innerHTML = `Farm bot · ${i.mini}` + (running ? ` · <b>${s.harvests} harvests</b>` : "");
+  $("howto").hidden = running || s.harvests > 0;
 
-  let sub;
-  if (st === "stopped") sub = s.harvests ? `Last session: <b>${s.harvests}</b> harvests, <b>${s.deposits}</b> deposits. Press <b>Start farming</b> to go again.`
-                                        : `Open ROB RUN, stand in your grow room, then press <b>Start farming</b>.`;
-  else if (st === "starting") sub = "Connecting to the game…";
-  else if (st === "paused") sub = "Paused. Press <b>Resume</b> (or the Pause key) to carry on.";
-  else sub = (s.feed[0] ? `<b>${esc(s.feed[0].text)}</b>` : "Getting going…") +
-             (s.last_harvest ? `<br>Last harvest at ${s.last_harvest}` : "");
-  $("sub").innerHTML = sub;
-  $("error").textContent = s.error || ""; $("error").classList.toggle("show", !!s.error);
+  let doing;
+  if (st === "stopped") doing = s.harvests ? `Last session: ${s.harvests} harvests, ${s.deposits} deposits.` : "Ready when you are.";
+  else if (st === "starting") doing = "Connecting to the game…";
+  else if (st === "paused") doing = "Paused. Press Resume to carry on.";
+  else doing = s.feed[0] ? s.feed[0].text : "Getting going…";
+  $("doing").textContent = doing;
+  $("lastH").textContent = s.last_harvest ? `Last harvest at ${s.last_harvest}` : "";
+  $("err").textContent = s.error || ""; $("err").classList.toggle("show", !!s.error);
 
-  const bump = (id, slot, v) => { if (last[id] !== undefined && v > last[id]) { $(slot).classList.remove("flash"); void $(slot).offsetWidth; $(slot).classList.add("flash"); } last[id] = v; };
-  $("vHarv").textContent = s.harvests; bump("h", "sHarv", s.harvests);
-  $("vDep").textContent = s.deposits; bump("d", "sDep", s.deposits);
-  $("vBag").innerHTML = s.bag_free == null ? "–" : `${s.bag_free}<small>/${s.bag_size}</small>`;
-  $("vTime").textContent = fmtTime(s.uptime);
+  const pop = (key, tile, v) => { if (last[key] !== undefined && v > last[key]) { $(tile).classList.remove("pop"); void $(tile).offsetWidth; $(tile).classList.add("pop"); } last[key] = v; };
+  $("vH").textContent = s.harvests; pop("h", "tH", s.harvests);
+  $("vD").textContent = s.deposits; pop("d", "tD", s.deposits);
+  $("vB").innerHTML = s.bag_free == null ? "–" : `${s.bag_free}<small> / ${s.bag_size}</small>`;
+  $("vT").textContent = fmtTime(s.uptime);
   $("earned").textContent = money(s.harvests * HARVEST_VALUE);
 
-  const running = st !== "stopped";
   $("bStart").disabled = running; $("bDeposit").disabled = running;
   $("bPause").disabled = !running || st === "starting"; $("bStop").disabled = !running;
-  $("bStart").classList.toggle("primary", !running);
-  $("pauseName").textContent = st === "paused" ? "Resume" : "Pause";
-  $("pauseDesc").textContent = st === "paused" ? "Carry on farming" : "Finishes its current step, then waits";
-  $("bPause").classList.toggle("primary", st === "paused");
-  $("ctlMeta").textContent = running ? (st === "paused" ? "paused" : "running") : "ready";
-  $("rec").classList.toggle("show", st === "farming");
+  $("bPause").textContent = st === "paused" ? "Resume" : "Pause";
+  $("bPause").className = st === "paused" ? "lime" : "";
+  $("live").classList.toggle("show", st === "farming");
 
-  const feed = $("feed");
-  if (!s.feed.length) feed.innerHTML = `<li class="empty">Nothing yet.</li>`;
-  else if (feed._sig !== s.feed.length + s.feed[0].text) {
-    feed._sig = s.feed.length + s.feed[0].text;
-    feed.innerHTML = s.feed.map(e => `<li class="${e.kind}"><span class="t">${e.t}</span><i class="k"></i><span>${esc(e.text)}</span></li>`).join("");
+  const sig = s.feed.length + (s.feed[0] ? s.feed[0].text + s.feed[0].t : "");
+  if (sig !== feedSig) {
+    if (feedSig && s.feed.length) { const t = document.querySelector("[data-tab=activity]"); if (t.getAttribute("aria-selected") !== "true") t.classList.add("dotted"); }
+    feedSig = sig;
+    $("feed").innerHTML = s.feed.length ? s.feed.map(e => `<li class="${e.kind}"><span class="t">${e.t}</span><span>${esc(e.text)}</span></li>`).join("") : `<li class="none">Nothing yet.</li>`;
   }
 
-  if (s.safe_seen !== safeStamp) {
-    safeStamp = s.safe_seen;
-    if (s.safe_seen) {
-      $("safeImg").src = `/api/safe.png?t=${TOKEN}&v=${Date.now()}`; $("safeImg").style.display = "block"; $("safeNone").style.display = "none";
-    }
+  if (s.safe_value != null) {  // read by Windows OCR
+    $("safeVal").textContent = money(s.safe_value); $("safeImg").style.display = "none"; $("safeNone").style.display = "none";
+  } else if (s.safe_seen && s.safe_seen !== safeStamp) {  // not read (yet): show the picture of it
+    safeStamp = s.safe_seen; $("safeVal").textContent = "";
+    $("safeImg").src = `/api/safe.png?t=${TOKEN}&v=${Date.now()}`; $("safeImg").style.display = "block"; $("safeNone").style.display = "none";
   }
-  $("safeSeen").textContent = s.safe_seen || "–";
+  $("safeSeen").textContent = s.safe_seen ? `seen ${s.safe_seen}` : "not opened yet";
 
   const L = s.learned;
-  $("fTables").querySelector("b").textContent = L.tables;
-  $("fSafe").querySelector("b").textContent = L.safe ? "Yes" : "No"; $("fSafe").classList.toggle("yes", L.safe);
-  $("fMap").querySelector("b").textContent = L.map ? "Yes" : "No"; $("fMap").classList.toggle("yes", L.map);
+  $("fT").querySelector("b").textContent = L.tables;
+  $("fS").querySelector("b").textContent = L.safe ? "Found" : "Not yet"; $("fS").classList.toggle("yes", L.safe);
+  $("fM").querySelector("b").textContent = L.map ? "Learned" : "Not yet"; $("fM").classList.toggle("yes", L.map);
 
-  if (!S) { S = s; saved = s.settings; buildSettings(saved); }
+  if (!saved) { saved = s.settings; buildSettings(saved); }
 }
-
-// decorative safe grid: fills up as deposits happen this session
-(function () { const g = $("safeGrid"); for (let i = 0; i < 12; i++) g.appendChild(document.createElement("i")); })();
-function fillSafe(n) { [...$("safeGrid").children].forEach((c, i) => c.classList.toggle("f", i < Math.min(12, n))); }
 
 async function poll() {
-  try { const s = await api("/api/status"); last.state = s.state; render(s); fillSafe(s.deposits); }
-  catch (e) { $("sub").textContent = "Lost contact with the app. Close this window and open it again."; }
+  try { const s = await api("/api/status"); last.state = s.state; render(s); }
+  catch (e) { $("doing").textContent = "Lost contact with the app. Close this window and open it again."; }
   setTimeout(poll, 1500);
 }
-function frameLoop() {
+function frames() {
   if (last.state && last.state !== "stopped" && !document.hidden) {
     const img = new Image();
     img.onload = () => { $("frame").src = img.src; $("frame").style.display = "block"; $("viewEmpty").style.display = "none"; };
     img.src = `/api/frame.jpg?t=${TOKEN}&v=${Date.now()}`;
   }
-  setTimeout(frameLoop, 2000);
+  setTimeout(frames, 2000);
 }
 
-$("bStart").onclick = async () => { const r = await api("/api/start", {}); toast(r.ok ? "Farming started. Hands off the game!" : r.msg, !r.ok); };
+$("bStart").onclick = async () => { const r = await api("/api/start", {}); toast(r.ok ? "Farming started. Hands off the game" : r.msg, !r.ok); };
 $("bDeposit").onclick = async () => { const r = await api("/api/deposit", {}); toast(r.ok ? "Heading to the safe" : r.msg, !r.ok); };
-$("bPause").onclick = async () => { await api(last.state === "paused" ? "/api/resume" : "/api/pause", {}); toast(last.state === "paused" ? "Resuming" : "Pausing after this step"); };
+$("bPause").onclick = async () => { const p = last.state === "paused"; await api(p ? "/api/resume" : "/api/pause", {}); toast(p ? "Resuming" : "Pausing after this step"); };
 $("bStop").onclick = async () => { await api("/api/stop", {}); toast("Stopping"); };
 $("bSave").onclick = saveSettings;
-$("bReset").onclick = async () => { const r = await api("/api/reset_settings", {}); saved = r.settings; buildSettings(saved); markDirty(); $("setNote").className = "note ok"; $("setNote").textContent = "Back to defaults"; };
+$("bReset").onclick = async () => { const r = await api("/api/reset_settings", {}); saved = r.settings; buildSettings(saved); markDirty(); toast("Back to defaults"); };
 $("bForget").onclick = async () => {
-  if (!await confirmBox("Forget my base?", "The bot forgets where your <b>tables</b> and <b>safe</b> are and learns them again from its next harvests. Do this after moving to a new base.", "Forget it")) return;
-  const r = await api("/api/forget_base", {}); toast(r.ok ? "Base forgotten. It'll learn the new one" : r.msg, !r.ok);
+  if (!await ask("Forget your base?", "The bot forgets where your <b>tables</b> and <b>safe</b> are and learns them again from its next harvests.", "Forget it")) return;
+  const r = await api("/api/forget_base", {}); toast(r.ok ? "Base forgotten" : r.msg, !r.ok);
 };
-$("btnLog").onclick = async () => {
-  const r = await api("/api/log");
-  const w = window.open("", "_blank", "width=900,height=700");
-  if (w) { w.document.title = "Bot log"; w.document.body.style.cssText = "background:#121211;color:#cfcec8;font:12px Consolas,monospace;white-space:pre;padding:12px";
-           w.document.body.textContent = r.log + (r.err ? "\n\n--- errors ---\n" + r.err : ""); }
+$("bLog").onclick = async () => {
+  const r = await api("/api/log"), w = window.open("", "_blank", "width=860,height=680");
+  if (w) { w.document.title = "Bot log"; w.document.body.style.cssText = "background:#16141b;color:#d9d6e2;font:12px Consolas,monospace;white-space:pre;padding:12px"; w.document.body.textContent = r.log + (r.err ? "\n\n--- errors ---\n" + r.err : ""); }
 };
-document.addEventListener("keydown", e => {
-  if ($("scrim").classList.contains("show") || e.target.tagName === "INPUT" || e.ctrlKey || e.altKey) return;
-  const k = e.key.toLowerCase();
-  if (k === "e" && !$("bStart").disabled) $("bStart").click();
-  else if (k === "p" && !$("bPause").disabled) $("bPause").click();
-  else if (k === "f8" && !$("bStop").disabled) { e.preventDefault(); $("bStop").click(); }
-  else if (k === "d" && !$("bDeposit").disabled) $("bDeposit").click();
-  else if (k === "s" && dirty) saveSettings();
-});
-poll(); frameLoop();
+poll(); frames();
 </script>
 </body>
 </html>
