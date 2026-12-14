@@ -421,7 +421,36 @@ class WindowApi:
         self._window.destroy()
 
 
+def set_window_icon(title, ico):
+    """Give our window the RR icon (title bar, Alt+Tab, taskbar) instead of Python's."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    u.FindWindowW.restype = wintypes.HWND
+    u.LoadImageW.restype = wintypes.HANDLE
+    u.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+    u.SendMessageW.argtypes = [wintypes.HWND, ctypes.c_uint, wintypes.WPARAM, wintypes.LPARAM]
+    for _ in range(50):
+        hwnd = u.FindWindowW(None, title)
+        if hwnd:
+            break
+        time.sleep(0.1)
+    else:
+        return
+    big = u.LoadImageW(None, ico, 1, 48, 48, 0x10)    # IMAGE_ICON, LR_LOADFROMFILE
+    small = u.LoadImageW(None, ico, 1, 16, 16, 0x10)
+    if big:
+        u.SendMessageW(hwnd, 0x80, 1, big)            # WM_SETICON, ICON_BIG
+    if small:
+        u.SendMessageW(hwnd, 0x80, 0, small)          # WM_SETICON, ICON_SMALL
+
+
 def main():
+    try:  # our own taskbar entry (not grouped under Python), so it shows our icon
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RobRun.FarmBot")
+    except Exception:
+        pass
     srv = None
     for port in (47840, 47841, 47842, 0):
         try:
@@ -441,6 +470,9 @@ def main():
         api._window = webview.create_window("Rob Run Farm Bot", url, js_api=api, width=1280, height=720,
                                            min_size=(1024, 576), frameless=True, easy_drag=False,
                                            background_color="#16141b")
+        ico = os.path.join(HERE, "ui", "icon.ico")
+        api._window.events.shown += lambda: threading.Thread(
+            target=set_window_icon, args=("Rob Run Farm Bot", ico), daemon=True).start()
         webview.start(private_mode=False, storage_path=os.path.join(os.environ.get("LOCALAPPDATA", HERE),
                                                                    "RobRunFarmBot", "webview"))
     else:  # no pywebview: Edge app window (with the normal Windows title bar)
