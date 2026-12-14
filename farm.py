@@ -483,6 +483,19 @@ class Bot:
             h = minimap.heading_from_outline(o[2], est)
             if h is None:
                 return None
+            # The outline only gives the heading up to 180 deg, and `est` drifts over many turns. The two
+            # choices put us at mirrored spots on the map: pick the one nearer the grow room (we're
+            # almost always in it or next to it), so a drifted estimate can't send us the wrong way.
+            home = learned.home()
+            if home is not None:
+                import math
+                def far(hh):
+                    q = minimap.position(img, hh)
+                    return 1e9 if q is None else math.hypot(q[0] - home[0], q[1] - home[1])
+                h2 = (h + 180) % 360
+                h2 = h2 - 360 if h2 > 180 else h2
+                if far(h2) < far(h):
+                    h = h2
         self.h_ref, self.yaw_ref = h, self.yaw
         return h
 
