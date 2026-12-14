@@ -409,6 +409,18 @@ def find_edge():
     return shutil.which("msedge")
 
 
+class WindowApi:
+    """Called from the page's own title bar (the window has no Windows frame)."""
+    def __init__(self):
+        self._window = None  # private: pywebview skips it when exposing the API to the page
+
+    def minimize(self):
+        self._window.minimize()
+
+    def close(self):
+        self._window.destroy()
+
+
 def main():
     srv = None
     for port in (47840, 47841, 47842, 0):
@@ -420,20 +432,32 @@ def main():
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("ROB RUN Farm Bot app:", url)
-    edge = find_edge()
-    if edge and "--browser" not in sys.argv:
-        profile = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "RobRunFarmBot", "window")
-        win = subprocess.Popen([edge, f"--app={url}", f"--user-data-dir={profile}", "--window-size=480,900",
-                                "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"])
-        win.wait()                       # the window was closed
-        time.sleep(1.0)
-        while time.time() - last_poll[0] < 4:  # Edge handed the window to another process: keep going
-            time.sleep(2)
-    else:
-        import webbrowser
-        webbrowser.open(url)
-        while time.time() - last_poll[0] < 30:  # until the tab is closed
-            time.sleep(5)
+    try:
+        import webview  # pywebview: a borderless window with our own title bar
+    except ImportError:
+        webview = None
+    if webview is not None and "--browser" not in sys.argv:
+        api = WindowApi()
+        api._window = webview.create_window("Rob Run Farm Bot", url, js_api=api, width=1280, height=720,
+                                           min_size=(1024, 576), frameless=True, easy_drag=False,
+                                           background_color="#16141b")
+        webview.start(private_mode=False, storage_path=os.path.join(os.environ.get("LOCALAPPDATA", HERE),
+                                                                   "RobRunFarmBot", "webview"))
+    else:  # no pywebview: Edge app window (with the normal Windows title bar)
+        edge = find_edge()
+        if edge:
+            profile = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "RobRunFarmBot", "window")
+            win = subprocess.Popen([edge, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1280,752",
+                                    "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"])
+            win.wait()
+            time.sleep(1.0)
+            while time.time() - last_poll[0] < 4:
+                time.sleep(2)
+        else:
+            import webbrowser
+            webbrowser.open(url)
+            while time.time() - last_poll[0] < 30:
+                time.sleep(5)
     BOT.stop()
     srv.shutdown()
 

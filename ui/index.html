@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 /* Same look as Rob Run Overlay's "Glass" theme: frosted dark cards, gold action color, purple glow,
-   Inter, rounded pills, small caps labels. */
+   Inter, rounded pills, small caps labels. 16:9 window with its own title bar. */
 @font-face{font-family:Inter;font-weight:400;src:url(/fonts/inter-latin-400-normal.woff2) format("woff2")}
 @font-face{font-family:Inter;font-weight:500;src:url(/fonts/inter-latin-500-normal.woff2) format("woff2")}
 @font-face{font-family:Inter;font-weight:600;src:url(/fonts/inter-latin-600-normal.woff2) format("woff2")}
@@ -35,9 +35,10 @@ html,body{height:100%;margin:0}
 body{
   color:var(--ink);font:13.5px/1.42 var(--body);display:flex;flex-direction:column;overflow:hidden;user-select:none;
   background:
-    radial-gradient(120% 55% at 100% 0%,rgba(255,197,49,.13),transparent 60%),
-    radial-gradient(90% 50% at 0% 100%,rgba(197,107,232,.14),transparent 62%),
+    radial-gradient(70% 60% at 100% 0%,rgba(255,197,49,.12),transparent 60%),
+    radial-gradient(60% 60% at 0% 100%,rgba(197,107,232,.14),transparent 62%),
     #16141b;
+  border:1px solid rgba(255,255,255,.07);
 }
 :focus-visible{outline:2px solid var(--lime);outline-offset:2px}
 button{font:600 12.5px/1 var(--body);color:var(--ink);min-height:30px;padding:0 13px;border-radius:99px;
@@ -50,46 +51,50 @@ button:disabled{opacity:.4;cursor:default}
 .warn:hover:not(:disabled){background:rgba(255,107,107,.16);border-color:rgba(255,107,107,.5)}
 .cap{font:600 10.5px/1 var(--body);letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
 .sub{color:var(--mut);font-size:12.5px;margin:0}
-.fine{color:var(--mut);font-size:12px;margin:0}
+.fine{color:var(--mut);font-size:11.5px;margin:0}
 kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 5px;margin:0 2px;border-radius:6px;
   font:600 11px/1 var(--body);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:var(--ink)}
 
-/* top bar */
-.bar{flex:none;display:flex;align-items:center;gap:8px;padding:9px 10px 9px 14px;
+/* ---------------- title bar (drag to move) */
+.bar{flex:none;height:46px;display:flex;align-items:center;gap:10px;padding:0 8px 0 12px;
   background:rgba(255,255,255,.035);border-bottom:1px solid var(--line);backdrop-filter:blur(12px)}
+.bar img{width:22px;height:22px;border-radius:6px;pointer-events:none}
 .hash,.logo{font:700 16px/1 var(--body);letter-spacing:-.01em}
-.mini{flex:1;font:600 13px/1 var(--body);color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini{font:600 13px/1 var(--body);color:var(--mut);white-space:nowrap;min-width:190px}
 .mini b{color:var(--lime);font-weight:600}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mut);margin-right:6px;vertical-align:1px}
 .dot.on{background:var(--good);box-shadow:0 0 8px rgba(110,231,160,.7)}
 .dot.wait{background:var(--orange)}
-
-/* tabs */
-.tabs{flex:none;display:flex;gap:3px;padding:8px 10px 2px}
-.tabs button{flex:1;min-height:28px;border:0;border-radius:99px;background:transparent;color:var(--mut);padding:0 6px}
+.tabs{display:flex;gap:3px;margin:0 auto}
+.tabs button{min-height:28px;min-width:92px;border:0;border-radius:99px;background:transparent;color:var(--mut);padding:0 14px}
 .tabs button:hover{color:var(--ink);background:rgba(255,255,255,.06)}
 .tabs button[aria-selected=true]{color:var(--ink);background:rgba(255,255,255,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
-.tabs button.dotted{position:relative}
-.tabs button.dotted::after{content:"";position:absolute;top:4px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--lime)}
+.btns{display:flex;gap:5px;min-width:190px;justify-content:flex-end}
+.ic{width:28px;height:28px;min-height:0;padding:0;border:0;border-radius:50%;background:rgba(255,255,255,.07);color:var(--ink);display:grid;place-items:center}
+.ic:hover:not(:disabled){background:rgba(255,255,255,.16)}
+.ic.x:hover:not(:disabled){background:rgba(255,107,107,.85);color:#fff}
+.ic svg{width:14px;height:14px}
 
-main{flex:1;overflow-y:auto;padding:10px 12px 14px}
-main::-webkit-scrollbar{width:8px}
-main::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:99px}
-section[hidden],.plate[hidden]{display:none!important}
-.plate{background:var(--plate);border:1px solid var(--line);border-radius:var(--gr);padding:11px 13px;margin-bottom:10px;
+/* ---------------- layout */
+main{flex:1;min-height:0;padding:12px}
+section[hidden]{display:none!important}
+.dash{height:100%;display:grid;grid-template-columns:350px minmax(0,1fr) 310px;grid-template-rows:minmax(0,1fr);gap:12px}
+.col{display:flex;flex-direction:column;gap:12px;min-height:0}
+.plate{background:var(--plate);border:1px solid var(--line);border-radius:var(--gr);padding:12px 14px;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 6px 18px rgba(0,0,0,.18);animation:in .35s ease both}
+.col:nth-child(2) .plate{animation-delay:.05s}.col:nth-child(3) .plate{animation-delay:.1s}
 @keyframes in{from{opacity:0;transform:translateY(5px)}}
 .sect{font:700 16px/1.15 var(--body);letter-spacing:-.015em;margin:0}
 .btnrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .lrow{display:flex;justify-content:space-between;align-items:center;gap:8px}
 
-/* status card (like the overlay's timer card) */
-.status{display:grid;gap:8px}
+/* status card */
+.status{display:grid;gap:9px}
 .chip{display:inline-block;font:700 11.5px/1 var(--body);border-radius:99px;padding:4px 8px;background:var(--lime);color:var(--limeink);white-space:nowrap}
 .chip.dim{background:rgba(255,255,255,.1);color:var(--ink)}
 .chip.or{background:rgba(255,179,92,.18);color:var(--orange)}
 .chip.gr{background:rgba(110,231,160,.16);color:var(--good)}
-.tbig{font:700 40px/1 var(--body);letter-spacing:-.03em;margin:2px 0 0}
+.tbig{font:700 44px/1 var(--body);letter-spacing:-.03em}
 .tbig.run{color:var(--lime)}
 .tbig.pause{color:var(--orange)}
 .hbar{position:relative;height:6px;border-radius:99px;background:rgba(255,255,255,.09);overflow:hidden}
@@ -97,42 +102,45 @@ section[hidden],.plate[hidden]{display:none!important}
 .hbar.run i{background:linear-gradient(90deg,transparent,var(--lime) 40%,var(--lime) 60%,transparent);width:40%;animation:sweep 1.6s ease-in-out infinite}
 @keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
 .hbar.pause i{background:var(--orange)}
-.doing{font-weight:600;font-size:13.5px}
+.doing{font-weight:600}
 .err{display:none;border-left:2px solid var(--red);background:rgba(255,107,107,.08);border-radius:0 10px 10px 0;padding:8px 10px;color:#ffb0b0;font-size:12.5px}
 .err.show{display:block}
+.status .btnrow button{flex:1 1 auto}
 
-/* tiles */
-.tiles{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}
-.tile{background:var(--tile);border:1px solid var(--line);border-radius:12px;padding:9px 11px;display:grid;gap:5px}
-.tile b{font:700 24px/1 var(--body);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{background:var(--tile);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:6px}
+.tile b{font:700 26px/1 var(--body);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .tile b small{font-size:13px;color:var(--mut);font-weight:600;letter-spacing:0}
 .tile.pop{animation:pop .9s ease}
 @keyframes pop{0%{border-color:rgba(255,197,49,.8);background:rgba(255,197,49,.14)}}
 
-/* safe */
-.safe{display:grid;gap:6px;border-left:2px solid var(--lime);border-radius:0 var(--gr) var(--gr) 0;background:rgba(255,197,49,.06)}
-.money{min-height:34px;display:flex;align-items:center;font:700 32px/1 var(--body);letter-spacing:-.03em;color:var(--lime);font-variant-numeric:tabular-nums}
-.money img{height:24px;display:none}
-
 /* steps (like the overlay's welcome card) */
 .wel{background:linear-gradient(135deg,rgba(255,197,49,.1),rgba(255,255,255,.04))}
-.wel-h{display:flex;gap:10px;align-items:center;margin-bottom:8px}
-.wel-h img{width:36px;height:36px;border-radius:12px}
-.wel-sub{display:block;color:var(--mut);font-size:12.5px;font-weight:500}
-ol.steps{margin:0;padding:0;list-style:none;counter-reset:s;display:grid;gap:7px}
-ol.steps li{counter-increment:s;display:grid;grid-template-columns:18px 1fr;gap:6px;line-height:1.45}
-ol.steps li::before{content:counter(s) ".";font:800 italic 15px/1.3 var(--body);color:var(--lime)}
+ol.steps{margin:8px 0 0;padding:0;list-style:none;counter-reset:s;display:grid;gap:6px}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:16px 1fr;gap:6px;line-height:1.4;font-size:12.5px}
+ol.steps li::before{content:counter(s) ".";font:800 italic 14px/1.3 var(--body);color:var(--lime)}
 ol.steps b{font-weight:700}
 
-/* activity */
-.view{position:relative;border-radius:12px;overflow:hidden;background:#0d0c11;border:1px solid var(--line);aspect-ratio:16/9;display:grid;place-items:center}
-.view img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+/* live view + safe */
+.liveP{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+.view{position:relative;flex:1;min-height:0;border-radius:12px;overflow:hidden;background:#0d0c11;border:1px solid var(--line);display:grid;place-items:center}
+.view img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:none}
 .view .empty{color:var(--mut);font-size:12.5px;text-align:center;padding:10px}
-.live{position:absolute;top:8px;left:8px;display:none}
+.live{position:absolute;top:10px;left:10px;display:none}
 .live.show{display:inline-block}
-.feed{list-style:none;margin:0;padding:0;display:grid;gap:5px}
-.feed li{display:grid;grid-template-columns:40px 1fr;gap:8px;align-items:baseline;background:var(--tile);border:1px solid var(--line);
-  border-radius:12px;padding:8px 10px;font-weight:600}
+.safe{display:grid;grid-template-columns:1fr auto;align-items:end;gap:4px 12px;border-left:2px solid var(--lime);border-radius:0 var(--gr) var(--gr) 0;background:rgba(255,197,49,.06)}
+.money{min-height:36px;display:flex;align-items:center;font:700 34px/1 var(--body);letter-spacing:-.03em;color:var(--lime);font-variant-numeric:tabular-nums}
+.money img{height:26px;display:none}
+.safe .right{text-align:right}
+.safe .right b{display:block;font:700 18px/1.1 var(--body);letter-spacing:-.02em;margin-top:5px}
+
+/* activity */
+.actP{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+.feed{list-style:none;margin:0;padding:0 4px 0 0;display:grid;gap:5px;overflow-y:auto;align-content:start;flex:1;min-height:0}
+.feed::-webkit-scrollbar{width:6px}
+.feed::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:99px}
+.feed li{display:grid;grid-template-columns:38px 1fr;gap:8px;align-items:baseline;background:var(--tile);border:1px solid var(--line);
+  border-radius:12px;padding:7px 10px;font-weight:600;font-size:12.5px}
 .feed li .t{font:600 11px/1 var(--body);color:var(--mut);font-variant-numeric:tabular-nums}
 .feed li.good{border-left:2px solid var(--good)}
 .feed li.warn{border-left:2px solid var(--orange)}
@@ -141,35 +149,35 @@ ol.steps b{font-weight:700}
 .feed li:first-child{animation:in .3s ease}
 .feed .none{display:block;color:var(--mut);font-weight:500;background:none;border:0;padding:4px 2px}
 
-/* settings */
-.set{display:grid;gap:9px}
+/* settings + base pages */
+.page{height:100%;display:grid;grid-template-columns:1fr 1fr;gap:12px;align-content:start;overflow-y:auto}
+.set{display:grid;gap:10px;align-content:start}
 .srow{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
 .srow .l{font-weight:600}
 .srow .h{display:block;color:var(--mut);font-size:12px;font-weight:400}
 .num{display:flex;align-items:center;gap:6px}
-.num input{width:64px;height:30px;border-radius:var(--gs);border:1px solid var(--line);background:rgba(255,255,255,.06);
+.num input{width:70px;height:32px;border-radius:var(--gs);border:1px solid var(--line);background:rgba(255,255,255,.06);
   color:var(--ink);font:600 13.5px var(--body);text-align:center;font-variant-numeric:tabular-nums}
 .num input:focus{outline:none;border-color:rgba(255,197,49,.6)}
 .num input::-webkit-inner-spin-button{display:none}
-.num span{color:var(--mut);font-size:12px;width:30px}
-.chk{display:flex;gap:9px;align-items:flex-start;font-size:13px;cursor:pointer}
-.chk input{width:16px;height:16px;margin:1px 0 0;accent-color:var(--lime);flex:none}
+.num span{color:var(--mut);font-size:12px;width:34px}
+.chk{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.chk input{width:16px;height:16px;margin:2px 0 0;accent-color:var(--lime);flex:none}
+.chk .l{font-weight:600}
 .chk .h{display:block;color:var(--mut);font-size:12px}
-hr{border:0;border-top:1px solid var(--line);margin:2px 0}
-
-/* base */
-.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.facts .tile b{font-size:17px}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.facts .tile b{font-size:20px}
 .facts .tile.yes b{color:var(--good)}
+.page .wide{grid-column:1/-1}
 
 /* modal + toast */
 .back{position:fixed;inset:0;background:rgba(10,9,14,.5);backdrop-filter:blur(6px);display:none;place-items:center;z-index:20;padding:20px}
 .back.show{display:grid}
-.panel{width:100%;max-width:380px;background:rgba(26,24,32,.96);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:14px;
+.panel{width:100%;max-width:400px;background:rgba(26,24,32,.96);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:16px;
   box-shadow:0 14px 34px rgba(0,0,0,.55);animation:in .2s ease}
-.panel p{margin:8px 0 12px;color:var(--mut)}
+.panel p{margin:8px 0 14px;color:var(--mut)}
 .panel p b{color:var(--ink)}
-.toast{position:fixed;left:50%;bottom:16px;transform:translate(-50%,12px);opacity:0;transition:.22s;z-index:30;
+.toast{position:fixed;left:50%;bottom:18px;transform:translate(-50%,12px);opacity:0;transition:.22s;z-index:30;
   background:rgba(26,24,32,.97);border:1px solid rgba(255,255,255,.12);border-radius:99px;padding:9px 16px;font-weight:600;white-space:nowrap;
   box-shadow:0 10px 26px rgba(0,0,0,.45)}
 .toast.show{opacity:1;transform:translate(-50%,0)}
@@ -178,87 +186,92 @@ hr{border:0;border-top:1px solid var(--line);margin:2px 0}
 </style>
 </head>
 <body>
-<header class="bar">
+<header class="bar pywebview-drag-region" title="Drag to move">
+  <img src="/icon.png" alt="">
   <span class="hash" aria-hidden="true">#</span>
   <span class="logo">ROB RUN</span>
   <span class="mini"><span class="dot" id="dot"></span><span id="miniText">Farm bot · stopped</span></span>
+  <nav class="tabs" aria-label="Sections">
+    <button type="button" data-tab="farm" aria-selected="true">Farm</button>
+    <button type="button" data-tab="settings" aria-selected="false">Settings</button>
+    <button type="button" data-tab="base" aria-selected="false">Base</button>
+  </nav>
+  <span class="btns">
+    <button type="button" class="ic" id="wMin" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 11h14v2.4H5z"/></svg></button>
+    <button type="button" class="ic x" id="wClose" title="Close (stops the bot)" aria-label="Close"><svg viewBox="0 0 24 24"><path fill="currentColor" d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button>
+  </span>
 </header>
 
-<nav class="tabs" aria-label="Sections">
-  <button type="button" data-tab="farm" aria-selected="true">Farm</button>
-  <button type="button" data-tab="activity" aria-selected="false">Activity</button>
-  <button type="button" data-tab="settings" aria-selected="false">Settings</button>
-  <button type="button" data-tab="base" aria-selected="false">Base</button>
-</nav>
-
 <main>
-  <!-- FARM -->
-  <section data-pane="farm">
-    <div class="plate wel" id="howto">
-      <div class="wel-h"><img src="/icon.png" alt=""><span><span class="sect">Rob Run Farm Bot</span><span class="wel-sub">Harvests your grow room and fills your safe.</span></span></div>
-      <ol class="steps">
-        <li><span><b>Run ROB RUN in Borderless Windowed</b>, at a 16:9 resolution.</span></li>
-        <li><span><b>Stand in your grow room</b>, then press <b>Start farming</b>.</span></li>
-        <li><span><b>Hands off the game.</b> <kbd>F8</kbd> stops it and <kbd>Pause</kbd> pauses it, even from inside the game.</span></li>
-      </ol>
-    </div>
-
-    <div class="plate status">
-      <div class="lrow"><span class="cap">Farm bot</span><span class="chip dim" id="chip">Stopped</span></div>
-      <div class="tbig" id="state">Stopped</div>
-      <div class="hbar" id="bar"><i></i></div>
-      <div><div class="doing" id="doing">Ready when you are.</div><p class="sub" id="lastH"></p></div>
-      <div class="err" id="err"></div>
-      <div class="btnrow">
-        <button type="button" class="lime" id="bStart">Start farming</button>
-        <button type="button" id="bPause" disabled>Pause</button>
-        <button type="button" class="warn" id="bStop" disabled>Stop</button>
-        <button type="button" id="bDeposit">Deposit now</button>
+  <!-- FARM: dashboard -->
+  <section data-pane="farm" class="dash">
+    <div class="col">
+      <div class="plate status">
+        <div class="lrow"><span class="cap">Farm bot</span><span class="chip dim" id="chip">Stopped</span></div>
+        <div class="tbig" id="state">Stopped</div>
+        <div class="hbar" id="bar"><i></i></div>
+        <div><div class="doing" id="doing">Ready when you are.</div><p class="sub" id="lastH">&nbsp;</p></div>
+        <div class="err" id="err"></div>
+        <div class="btnrow">
+          <button type="button" class="lime" id="bStart">Start farming</button>
+          <button type="button" id="bPause" disabled>Pause</button>
+          <button type="button" class="warn" id="bStop" disabled>Stop</button>
+        </div>
+        <button type="button" id="bDeposit">Deposit into the safe now</button>
+      </div>
+      <div class="tiles">
+        <div class="tile" id="tH"><span class="cap">Harvests</span><b id="vH">0</b></div>
+        <div class="tile" id="tD"><span class="cap">Deposits</span><b id="vD">0</b></div>
+        <div class="tile"><span class="cap">Bag free</span><b id="vB">–</b></div>
+        <div class="tile"><span class="cap">Running</span><b id="vT">0:00</b></div>
+      </div>
+      <div class="plate wel" id="howto">
+        <span class="sect">Before you start</span>
+        <ol class="steps">
+          <li><span><b>Borderless Windowed</b>, 16:9 resolution.</span></li>
+          <li><span><b>Stand in your grow room</b>, press Start.</span></li>
+          <li><span><b>Hands off.</b> <kbd>F8</kbd> stops, <kbd>Pause</kbd> pauses, in game too.</span></li>
+        </ol>
       </div>
     </div>
 
-    <div class="tiles">
-      <div class="tile" id="tH"><span class="cap">Harvests</span><b id="vH">0</b></div>
-      <div class="tile" id="tD"><span class="cap">Deposits</span><b id="vD">0</b></div>
-      <div class="tile"><span class="cap">Bag free</span><b id="vB">–</b></div>
-      <div class="tile"><span class="cap">Running</span><b id="vT">0:00</b></div>
+    <div class="col">
+      <div class="plate liveP">
+        <div class="lrow"><span class="sect">Live view</span><span class="cap">what the bot sees</span></div>
+        <div class="view"><span class="empty" id="viewEmpty">Shows up once the bot is running.</span><img id="frame" alt=""><span class="chip gr live" id="live">● Live</span></div>
+      </div>
+      <div class="plate safe">
+        <span class="cap">Large safe</span><span class="cap right" id="safeSeen">not opened yet</span>
+        <div class="money"><span id="safeVal"></span><img id="safeImg" alt="safe value"><span id="safeNone" class="sub">Shows after the first deposit.</span></div>
+        <div class="right"><span class="cap">This session</span><b id="earned">$0</b></div>
+      </div>
     </div>
 
-    <div class="plate safe">
-      <div class="lrow"><span class="cap">Large safe</span><span class="cap" id="safeSeen">not opened yet</span></div>
-      <div class="money"><span id="safeVal"></span><img id="safeImg" alt="safe value"><span id="safeNone" class="sub">Shows after the bot's first deposit.</span></div>
-      <p class="sub">This session about <b style="color:var(--ink)" id="earned">$0</b> <span style="opacity:.7">(est. $50k per harvest)</span></p>
-    </div>
-  </section>
-
-  <!-- ACTIVITY -->
-  <section data-pane="activity" hidden>
-    <div class="plate">
-      <div class="lrow" style="margin-bottom:8px"><span class="sect">Live view</span><span class="cap">what the bot sees</span></div>
-      <div class="view"><span class="empty" id="viewEmpty">Shows up once the bot is running.</span><img id="frame" alt=""><span class="chip gr live" id="live">● Live</span></div>
-    </div>
-    <div class="plate">
-      <div class="lrow" style="margin-bottom:8px"><span class="sect">Activity</span><button type="button" id="bLog">Full log</button></div>
-      <ul class="feed" id="feed"><li class="none">Nothing yet.</li></ul>
+    <div class="col">
+      <div class="plate actP">
+        <div class="lrow"><span class="sect">Activity</span><button type="button" id="bLog">Full log</button></div>
+        <ul class="feed" id="feed"><li class="none">Nothing yet.</li></ul>
+      </div>
+      <p class="fine">Unofficial fan tool, not made by Kefir. Use at your own risk.</p>
     </div>
   </section>
 
   <!-- SETTINGS -->
-  <section data-pane="settings" hidden>
-    <div class="plate set" id="settings"></div>
-    <div class="btnrow" style="margin-bottom:8px">
+  <section data-pane="settings" class="page" hidden>
+    <div class="plate set" id="setNums"><span class="sect">Timing</span></div>
+    <div class="plate set" id="setBools"><span class="sect">Behaviour</span></div>
+    <div class="wide btnrow">
       <button type="button" class="lime" id="bSave">Save</button>
       <button type="button" id="bReset">Defaults</button>
-      <span class="sub" id="setNote"></span>
+      <span class="sub" id="setNote">Changes are used the next time you press Start farming.</span>
     </div>
-    <p class="fine" style="margin-bottom:10px">Changes are used the next time you press Start farming.</p>
   </section>
 
   <!-- BASE -->
-  <section data-pane="base" hidden>
+  <section data-pane="base" class="page" hidden>
     <div class="plate">
       <span class="sect">Your base</span>
-      <p class="sub" style="margin:4px 0 10px">The bot learns your base by itself while it farms: how your building sits on the minimap, where your tables are, and where your safe is.</p>
+      <p class="sub" style="margin-top:4px">The bot learns your base by itself while it farms: how your building sits on the minimap, where your tables are, and where your safe is.</p>
       <div class="facts">
         <div class="tile" id="fT"><span class="cap">Tables</span><b>0</b></div>
         <div class="tile" id="fS"><span class="cap">Safe</span><b>–</b></div>
@@ -267,17 +280,19 @@ hr{border:0;border-top:1px solid var(--line);margin:2px 0}
     </div>
     <div class="plate">
       <span class="sect">Moved base?</span>
-      <p class="sub" style="margin:4px 0 10px">Forget the old one and the bot learns the new one from its next harvests and safe trip.</p>
+      <p class="sub" style="margin:4px 0 12px">Forget the old one and the bot learns the new one from its next harvests and safe trip.</p>
       <button type="button" class="warn" id="bForget">Forget my base</button>
     </div>
   </section>
-
-  <p class="fine">Unofficial fan tool, not made by Kefir. It plays the game for you, so use it at your own risk. Closing this window stops the bot.</p>
 </main>
 
 <div class="back" id="back"><div class="panel">
   <span class="sect" id="mTitle"></span><p id="mText"></p>
   <div class="btnrow" style="justify-content:flex-end"><button type="button" id="mNo">Cancel</button><button type="button" class="warn" id="mYes">Confirm</button></div>
+</div></div>
+<div class="back" id="logBack"><div class="panel" style="max-width:none;width:min(1000px,94vw);height:84vh;display:flex;flex-direction:column;gap:10px">
+  <div class="lrow"><span class="sect">Full log</span><button type="button" id="logClose">Close</button></div>
+  <pre id="logText" style="flex:1;min-height:0;overflow:auto;margin:0;padding:10px;border-radius:10px;background:rgba(0,0,0,.35);border:1px solid var(--line);font:11.5px/1.45 Consolas,monospace;color:#d9d6e2;user-select:text;white-space:pre-wrap"></pre>
 </div></div>
 <div class="toast" id="toast"></div>
 
@@ -290,41 +305,42 @@ const api = (path, body) => fetch(path, {
   body: body === undefined ? undefined : JSON.stringify(body),
 }).then(r => r.json());
 const HARVEST_VALUE = 50000;
+const win = () => (window.pywebview && window.pywebview.api) || null;  // window controls (pywebview)
 
-// tabs
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x === b));
   document.querySelectorAll("[data-pane]").forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab);
-  if (b.dataset.tab === "activity") b.classList.remove("dotted");
-  document.querySelector("main").scrollTop = 0;
 });
+$("wMin").onclick = () => win() ? win().minimize() : 0;
+$("wClose").onclick = async () => {
+  if (last.state && last.state !== "stopped" && !await ask("Close and stop the bot?", "Closing the app <b>stops the bot</b>.", "Close")) return;
+  win() ? win().close() : window.close();
+};
 
-const FIELDS = [
+const NUMS = [
   { k: "idle_wait_min", l: "Wait when nothing is ready", h: "Minutes between checks", min: 1, max: 120, u: "min" },
   { k: "tour_every_min", l: "Walk round the tables every", h: "Finds tables too far to see", min: 1, max: 120, u: "min" },
   { k: "bag_every", l: "Check the bag every", h: "Harvests between bag checks", min: 1, max: 50, u: "" },
   { k: "min_free", l: "Go to the safe at", h: "Free bag slots left", min: 1, max: 20, u: "slots" },
   { k: "max_harvests", l: "Stop after", h: "Harvests, then the bot stops", min: 1, max: 100000, u: "" },
-  { sep: true },
-  { k: "fast_harvest", l: "Fast harvest", h: "Move on the moment a harvest finishes", bool: true },
-  { k: "idle_bank", l: "Deposit while waiting", h: "Empty the bag into the safe in downtime", bool: true },
-  { k: "visit_tables", l: "Visit every table", h: "Walk round when no ready plant is in view", bool: true },
 ];
-let saved = null, dirty = false, last = {}, safeStamp = null, feedSig = "";
+const BOOLS = [
+  { k: "fast_harvest", l: "Fast harvest", h: "Move on the moment a harvest finishes" },
+  { k: "idle_bank", l: "Deposit while waiting", h: "Empty the bag into the safe in downtime" },
+  { k: "visit_tables", l: "Visit every table", h: "Walk round when no ready plant is in view" },
+];
+let saved = null, last = {}, safeStamp = null, feedSig = "";
 
 function buildSettings(s) {
-  $("settings").innerHTML = FIELDS.map(f => f.sep ? "<hr>" : f.bool
-    ? `<label class="chk"><input type="checkbox" data-k="${f.k}" ${s[f.k] ? "checked" : ""}><span><b style="font-weight:600">${f.l}</b><span class="h">${f.h}</span></span></label>`
-    : `<div class="srow"><span><span class="l">${f.l}</span><span class="h">${f.h}</span></span><span class="num"><input type="number" data-k="${f.k}" min="${f.min}" max="${f.max}" value="${s[f.k]}"><span>${f.u}</span></span></div>`
-  ).join("");
-  $("settings").querySelectorAll("input").forEach(i => i.addEventListener("input", markDirty));
+  $("setNums").innerHTML = `<span class="sect">Timing</span>` + NUMS.map(f =>
+    `<div class="srow"><span><span class="l">${f.l}</span><span class="h">${f.h}</span></span><span class="num"><input type="number" data-k="${f.k}" min="${f.min}" max="${f.max}" value="${s[f.k]}"><span>${f.u}</span></span></div>`).join("");
+  $("setBools").innerHTML = `<span class="sect">Behaviour</span>` + BOOLS.map(f =>
+    `<label class="chk"><input type="checkbox" data-k="${f.k}" ${s[f.k] ? "checked" : ""}><span><span class="l">${f.l}</span><span class="h">${f.h}</span></span></label>`).join("");
+  document.querySelectorAll("[data-pane=settings] input").forEach(i => i.addEventListener("input", markDirty));
 }
-const readSettings = () => { const o = {}; $("settings").querySelectorAll("input").forEach(i => o[i.dataset.k] = i.type === "checkbox" ? i.checked : +i.value); return o; };
-function markDirty() { dirty = JSON.stringify(readSettings()) !== JSON.stringify(saved); $("setNote").textContent = dirty ? "Unsaved changes" : ""; }
-async function saveSettings() {
-  const r = await api("/api/settings", readSettings()); saved = r.settings; buildSettings(saved); dirty = false;
-  $("setNote").textContent = "Saved"; toast("Settings saved");
-}
+const readSettings = () => { const o = {}; document.querySelectorAll("[data-pane=settings] input").forEach(i => o[i.dataset.k] = i.type === "checkbox" ? i.checked : +i.value); return o; };
+function markDirty() { const d = JSON.stringify(readSettings()) !== JSON.stringify(saved); $("setNote").textContent = d ? "Unsaved changes" : "Changes are used the next time you press Start farming."; }
+async function saveSettings() { const r = await api("/api/settings", readSettings()); saved = r.settings; buildSettings(saved); markDirty(); toast("Settings saved"); }
 
 function toast(msg, bad) { const t = $("toast"); t.textContent = msg; t.className = "toast show" + (bad ? " bad" : ""); clearTimeout(t._h); t._h = setTimeout(() => t.className = "toast", 2400); }
 function ask(title, html, yes) {
@@ -354,7 +370,6 @@ function render(s) {
   $("chip").className = "chip " + i.chip[0]; $("chip").textContent = i.chip[1];
   $("dot").className = "dot " + i.dot;
   $("miniText").innerHTML = `Farm bot · ${i.mini}` + (running ? ` · <b>${s.harvests} harvests</b>` : "");
-  $("howto").hidden = running || s.harvests > 0;
 
   let doing;
   if (st === "stopped") doing = s.harvests ? `Last session: ${s.harvests} harvests, ${s.deposits} deposits.` : "Ready when you are.";
@@ -362,7 +377,7 @@ function render(s) {
   else if (st === "paused") doing = "Paused. Press Resume to carry on.";
   else doing = s.feed[0] ? s.feed[0].text : "Getting going…";
   $("doing").textContent = doing;
-  $("lastH").textContent = s.last_harvest ? `Last harvest at ${s.last_harvest}` : "";
+  $("lastH").textContent = s.last_harvest ? `Last harvest at ${s.last_harvest}` : " ";
   $("err").textContent = s.error || ""; $("err").classList.toggle("show", !!s.error);
 
   const pop = (key, tile, v) => { if (last[key] !== undefined && v > last[key]) { $(tile).classList.remove("pop"); void $(tile).offsetWidth; $(tile).classList.add("pop"); } last[key] = v; };
@@ -380,14 +395,13 @@ function render(s) {
 
   const sig = s.feed.length + (s.feed[0] ? s.feed[0].text + s.feed[0].t : "");
   if (sig !== feedSig) {
-    if (feedSig && s.feed.length) { const t = document.querySelector("[data-tab=activity]"); if (t.getAttribute("aria-selected") !== "true") t.classList.add("dotted"); }
     feedSig = sig;
     $("feed").innerHTML = s.feed.length ? s.feed.map(e => `<li class="${e.kind}"><span class="t">${e.t}</span><span>${esc(e.text)}</span></li>`).join("") : `<li class="none">Nothing yet.</li>`;
   }
 
-  if (s.safe_value != null) {  // read by Windows OCR
+  if (s.safe_value != null) {
     $("safeVal").textContent = money(s.safe_value); $("safeImg").style.display = "none"; $("safeNone").style.display = "none";
-  } else if (s.safe_seen && s.safe_seen !== safeStamp) {  // not read (yet): show the picture of it
+  } else if (s.safe_seen && s.safe_seen !== safeStamp) {
     safeStamp = s.safe_seen; $("safeVal").textContent = "";
     $("safeImg").src = `/api/safe.png?t=${TOKEN}&v=${Date.now()}`; $("safeImg").style.display = "block"; $("safeNone").style.display = "none";
   }
@@ -403,7 +417,7 @@ function render(s) {
 
 async function poll() {
   try { const s = await api("/api/status"); last.state = s.state; render(s); }
-  catch (e) { $("doing").textContent = "Lost contact with the app. Close this window and open it again."; }
+  catch (e) { $("doing").textContent = "Lost contact with the app. Close it and open it again."; }
   setTimeout(poll, 1500);
 }
 function frames() {
@@ -426,9 +440,12 @@ $("bForget").onclick = async () => {
   const r = await api("/api/forget_base", {}); toast(r.ok ? "Base forgotten" : r.msg, !r.ok);
 };
 $("bLog").onclick = async () => {
-  const r = await api("/api/log"), w = window.open("", "_blank", "width=860,height=680");
-  if (w) { w.document.title = "Bot log"; w.document.body.style.cssText = "background:#16141b;color:#d9d6e2;font:12px Consolas,monospace;white-space:pre;padding:12px"; w.document.body.textContent = r.log + (r.err ? "\n\n--- errors ---\n" + r.err : ""); }
+  const r = await api("/api/log");
+  $("logText").textContent = (r.log || "No log yet.") + (r.err ? "\n\n--- errors ---\n" + r.err : "");
+  $("logBack").classList.add("show"); $("logText").scrollTop = $("logText").scrollHeight;
 };
+$("logClose").onclick = () => $("logBack").classList.remove("show");
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("logBack").classList.remove("show"); });
 poll(); frames();
 </script>
 </body>

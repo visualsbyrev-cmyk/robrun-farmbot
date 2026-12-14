@@ -52,17 +52,18 @@ then `$env:ROBRUN_QWEN = "qwen3.5:4b"`). The bot doesn't need it; it's off by de
 
 Double-click **ROB RUN Farm Bot** on your desktop (or `Open App.bat`). In the app:
 
-- **Start farming / Pause / Stop / Deposit now** (keys E, P, F8, D while the app is focused)
+- **Start farming / Pause / Stop / Deposit now**
 - **Status**: what the bot is doing, harvests, deposits, free bag slots, running time
-- **Live view**: the bot's latest screenshot, every 2 seconds
+- **Live view**: the bot's latest screenshot, every 2 seconds (Farm tab, next to Activity)
 - **Activity**: harvests, deposits, safe trips and problems, in plain words (**Full log** for everything)
 - **Large safe**: the safe's $ value from the last time the bot had it open (read with Windows' built-in OCR)
 - **Settings**: wait time, how often to walk round the tables, bag checks, when to deposit, when to stop.
   Saved in `settings.json`; used the next time you press Start
 - **My base**: what the bot has learned about your base, and **Forget my base** if you move
 
-It's a page served only on your own PC (`127.0.0.1`), shown in its own window (Microsoft Edge app mode,
-already on every Windows 10/11 PC). Closing the window stops the bot.
+A 16:9 window with its own title bar (drag it to move; minimize and close on the right), styled like
+Rob Run Overlay. Underneath it's a page served only on your own PC (`127.0.0.1`), shown with pywebview
+(Microsoft's WebView2, already on every Windows 10/11 PC). Closing the window stops the bot.
 
 ## Run without the app
 
