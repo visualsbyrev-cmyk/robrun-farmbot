@@ -89,6 +89,19 @@ def _tables():
     return [(x, y) for x, y in t if math.hypot(x - mx, y - my) < 15]
 
 
+def table_spots(radius=2.0):
+    """Distinct places where harvests happened (one per table side), merged within `radius` px."""
+    out = []  # [x_sum, y_sum, n]
+    for x, y in _tables():
+        for c in out:
+            if math.hypot(c[0] / c[2] - x, c[1] / c[2] - y) < radius:
+                c[0] += x; c[1] += y; c[2] += 1
+                break
+        else:
+            out.append([x, y, 1])
+    return [(c[0] / c[2], c[1] / c[2]) for c in out]
+
+
 def room_box(margin=1.5):
     t = _tables()
     if len(t) < 4:

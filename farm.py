@@ -35,6 +35,7 @@ TOUR_TURNS = 12         # views per look-around in the tour (30 degrees each)
 TOUR_PX_COUNTS = 1.6    # counts per screen px when aiming at far lamps
 TOUR_TILT = 500         # mouse counts to tilt the camera up while touring (~14 degrees)
 HARVEST_GRACE = 1.5     # s to stay after Harvest greys out, until the reward lands
+LEVEL_UP = 1400         # counts up from straight down = the normal view (slightly down, tables + icons)
 SAFE_TILT = 350         # tilt up while searching for the safe (walls visible, not just floor)
 SAFE_HEADING = -45      # compass heading (deg east of north) toward the safe room
 
@@ -550,6 +551,51 @@ class Bot:
         x0, x1, y0, y1 = box
         return x0 <= p[0] <= x1 and y0 <= p[1] <= y1
 
+    async def level_camera(self):
+        """Reset the camera's up/down tilt to the normal view: tilt all the way down (the game stops at the
+        limit), then back up a fixed amount. Undoes any tilt left over from a stopped tour or safe trip."""
+        for _ in range(2):
+            await self.call("look", dx=0, dy=1500, duration=0.3)
+        await self.call("look", dx=0, dy=-LEVEL_UP, duration=0.4)
+
+    async def visit_tables(self) -> bool:
+        """Walk to every learned table spot (minimap) and look around there, so tables too far away for
+        their icon to show still get checked. True as soon as a ready icon is in view."""
+        import math
+        spots = learned.table_spots()
+        if not spots:
+            return False
+        await self.level_camera()
+        img, d, h, p = await self.locate()
+        if p is None:
+            return False
+        left = list(spots)
+        n = 0
+        while left:
+            nxt = min(left, key=lambda s_: math.hypot(s_[0] - p[0], s_[1] - p[1]))  # nearest first
+            left.remove(nxt)
+            n += 1
+            print(f"  tables: checking spot {n}/{len(spots)} at ({nxt[0]:.1f},{nxt[1]:.1f})")
+            await self.walk_to(nxt, tol=1.2, max_steps=15)
+            if await self.scan_around():
+                return True
+            img, d, h, p2 = await self.locate()
+            p = p2 or nxt
+        return False
+
+    async def scan_around(self) -> bool:
+        """Turn a full circle in steps; True as soon as a ready icon is in view."""
+        _, d = await self.see("_scan")
+        if d["ready"]:
+            return True
+        for _ in range(-(-FULL_TURN // SCAN_STEP)):
+            await self.look(SCAN_STEP)
+            await asyncio.sleep(0.3)
+            _, d = await self.see("_scan")
+            if d["ready"]:
+                return True
+        return False
+
     async def return_home(self) -> bool:
         """If we've wandered out of the grow room (stairs, warehouse), walk back to its middle using the
         minimap. The room and its middle are learned from where harvests happen (learned.py)."""
@@ -820,9 +866,11 @@ async def main(a):
                     print("bag:", await bot.check_bag())
                     return
 
+                await bot.level_camera()  # a stopped run can leave the camera tilted
                 harvests = 0
                 since_check, last_free = 0, None  # bag reading state
                 carrying = True  # may have weed in the bag (unknown at start)
+                goto_fails = 0
                 last_tour = 0.0  # tours are slow; plants take ~43 min, so tour at most every --tour-every s
                 while harvests < a.max_harvests:
                     _, d = await bot.see("_check")
@@ -854,23 +902,31 @@ async def main(a):
                         continue
                     if d["ready"]:
                         print("  walking to a ready table")
-                        if not await bot.goto("ready"):
-                            await asyncio.sleep(a.idle_wait)
+                        if await bot.goto("ready"):
+                            goto_fails = 0
+                        else:
+                            # usually blocked by a table and wandered off: go back into the room and try
+                            # again from there; only wait after several failures in a row
+                            goto_fails += 1
+                            await bot.return_home()
+                            if goto_fails >= 3:
+                                print(f"  couldn't reach the ready table {goto_fails}x, waiting {a.idle_wait}s")
+                                goto_fails = 0
+                                await asyncio.sleep(a.idle_wait)
                         continue
                     # nothing ready in view: look around once, else wait for plants to grow
                     print("  nothing ready in view, scanning")
-                    found = False
-                    for _ in range(19):
-                        await bot.look(SCAN_STEP)
-                        await asyncio.sleep(0.3)
-                        _, d = await bot.see("_scan")
-                        if d["ready"]:
-                            found = True
-                            break
+                    await bot.return_home()  # scan from inside the grow room, not the stairs/doorway
+                    found = await bot.scan_around()
                     if not found and not a.no_patrol and time.time() - last_tour >= a.tour_every:
-                        print("  no ready icon in range: touring the tables")
                         last_tour = time.time()
-                        found = await bot.tour()
+                        if learned.table_spots():
+                            print("  no ready icon in range: visiting every table")
+                            found = await bot.visit_tables()
+                        else:  # new base, table spots not learned yet
+                            print("  no ready icon in range: touring the tables")
+                            found = await bot.tour()
+                    banked_now = False
                     if not found and carrying and not a.no_idle_bank:
                         # downtime: nothing to harvest, so empty the bag into the safe now
                         bag = await bot.check_bag()
@@ -878,6 +934,7 @@ async def main(a):
                         if bag and bag["weed"]:
                             print("  downtime: depositing into the safe")
                             if await bot.bank():
+                                banked_now = True
                                 carrying, last_free, since_check = False, None, 0
                             else:
                                 print("  couldn't reach the safe during downtime; will retry next idle")
@@ -885,6 +942,8 @@ async def main(a):
                             carrying = False
                     if not found:
                         await bot.return_home()
+                        if banked_now and await bot.scan_around():
+                            continue  # something got ready (or was missed) while we were at the safe
                         print(f"  nothing ready anywhere, waiting {a.idle_wait}s")
                         await asyncio.sleep(a.idle_wait)
 
