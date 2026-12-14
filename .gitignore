@@ -8,3 +8,4 @@ benchset/
 windowpilot/node_modules/
 learned.json
 learned.json.tmp
+settings.json

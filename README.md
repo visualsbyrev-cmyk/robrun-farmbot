@@ -11,7 +11,8 @@ game window and you should keep your hands off while it runs (use the hotkeys be
 2. Double-click **`install.bat`**. It installs Python if you don't have it and sets everything up
    (a few minutes the first time), then puts **ROB RUN Farm Bot** on your desktop.
 3. Open ROB RUN (any **16:9** resolution, windowed or borderless) and stand in your grow room.
-4. Double-click **ROB RUN Farm Bot** and keep your hands off. **F8** stops it, **Pause/Break** pauses it.
+4. Double-click **ROB RUN Farm Bot**. The app opens: press **Start farming** and keep your hands off the
+   game. **Stop** / **Pause** are in the app, and **F8** / **Pause/Break** work from inside the game too.
 
 That's it. Nothing else to install: it drives the game through the bundled **WindowPilot** engine
 (`windowpilot/`, started automatically in the background) and plain image matching (OpenCV).
@@ -47,9 +48,25 @@ py -3 -m venv .venv
 Optional: a local vision model as an extra fallback for spotting the safe (Ollama, e.g. `ollama pull qwen3.5:4b`,
 then `$env:ROBRUN_QWEN = "qwen3.5:4b"`). The bot doesn't need it; it's off by default.
 
-## Run
+## The app
 
-Stand in your grow room, then double-click **ROB RUN Farm Bot** (or `start.bat`), or from a terminal:
+Double-click **ROB RUN Farm Bot** on your desktop (or `Open App.bat`). In the app:
+
+- **Start farming / Pause / Stop / Deposit now** (keys E, P, F8, D while the app is focused)
+- **Status**: what the bot is doing, harvests, deposits, free bag slots, running time
+- **Live view**: the bot's latest screenshot, every 2 seconds
+- **Activity**: harvests, deposits, safe trips and problems, in plain words (**Full log** for everything)
+- **Large safe**: the safe's value from the last time the bot had it open
+- **Settings**: wait time, how often to walk round the tables, bag checks, when to deposit, when to stop.
+  Saved in `settings.json`; used the next time you press Start
+- **My base**: what the bot has learned about your base, and **Forget my base** if you move
+
+It's a page served only on your own PC (`127.0.0.1`), shown in its own window (Microsoft Edge app mode,
+already on every Windows 10/11 PC). Closing the window stops the bot.
+
+## Run without the app
+
+Stand in your grow room, then double-click `start.bat`, or from a terminal:
 
 ```powershell
 .venv\Scripts\python.exe run.py                      # same as the shortcut
@@ -62,7 +79,7 @@ Stand in your grow room, then double-click **ROB RUN Farm Bot** (or `start.bat`)
 | **Pause/Break** | pause / resume (to type in chat etc.) |
 | Ctrl+Alt+End | WindowPilot's own pause: every input is refused |
 
-If you stop it with F8 during a table tour, the camera stays tilted up a bit: move your mouse down.
+If you stop it during a table tour the camera may stay tilted; the bot levels it again when it starts.
 
 Useful options: `--bag-every 10` (bag check every N harvests; earlier if it could be full),
 `--min-free 3` (go deposit when fewer free slots), `--no-idle-bank`, `--no-patrol`.
@@ -74,12 +91,13 @@ Every run saves its frames to `runs\<time>\` and writes `timing.txt` there, whic
 
 | File | What |
 |---|---|
-| `install.bat` / `start.bat` / `run.py` | One-click setup, start, and the launcher that starts the WindowPilot engine |
+| `app.py` / `ui/` / `Open App.bat` | The app: start/pause/stop, settings, live view (the desktop shortcut opens it) |
+| `install.bat` / `start.bat` / `run.py` | One-click setup, console start, and the launcher that starts the WindowPilot engine |
 | `farm.py` | The bot: main loop, walking (`goto`), table tour, bag check, safe trip (minimap route), deposit |
 | `minimap.py` / `learned.py` | Position on your base from the HUD minimap; what the bot has learned about your base |
 | `farm_bot.py` | Vision: icon/menu detection (`detect`), grow-lamp finder, fast template matching |
 | `inventory.py` | Bag and safe screens, safe door finder, Qwen helpers |
-| `hotkey.py` | F8 / Pause hotkeys |
+| `hotkey.py` | F8 / Pause hotkeys, and the app's pause/stop (a control file) |
 | `watch.py` | Optional watcher: 1 screenshot a second plus alerts, no input |
 | `wp.py` | Tiny WindowPilot command-line tool for calibration (`wp.py shot`) |
 | `bench.py` | Timing benchmarks for every detector, on frames saved in `runs\` |

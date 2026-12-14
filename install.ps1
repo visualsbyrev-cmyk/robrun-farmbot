@@ -50,13 +50,14 @@ Write-Host "Desktop shortcut..."
 $lnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "ROB RUN Farm Bot.lnk"
 $ws = New-Object -ComObject WScript.Shell
 $s = $ws.CreateShortcut($lnk)
-$s.TargetPath = Join-Path $PSScriptRoot "start.bat"
+$s.TargetPath = Join-Path $PSScriptRoot ".venv\Scripts\pythonw.exe"
+$s.Arguments = '"' + (Join-Path $PSScriptRoot "app.py") + '"'
 $s.WorkingDirectory = $PSScriptRoot
-$s.IconLocation = Join-Path $PSScriptRoot "windowpilot\assets\icon.ico"
-$s.Description = "Start the ROB RUN farm bot"
+$s.IconLocation = Join-Path $PSScriptRoot "ui\icon.ico"
+$s.Description = "Open the ROB RUN farm bot app"
 $s.Save()
 }
 
 Write-Host ""
-Write-Host "Done! Double-click 'ROB RUN Farm Bot' on your desktop." -ForegroundColor Green
+Write-Host "Done! Double-click 'ROB RUN Farm Bot' on your desktop to open the app." -ForegroundColor Green
 Write-Host "Before starting: open ROB RUN in a 16:9 resolution, stand in your grow room."

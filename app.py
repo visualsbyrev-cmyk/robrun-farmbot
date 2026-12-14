@@ -1,0 +1,370 @@
+"""ROB RUN Farm Bot: the app. Start/pause/stop the bot, change settings, watch what it's doing.
+
+  .venv\\Scripts\\pythonw.exe app.py      (the desktop shortcut runs this)
+
+A small web page served on 127.0.0.1 only, shown in its own window (Microsoft Edge app mode, which
+every Windows 10/11 PC has; falls back to the normal browser). The bot itself still runs as
+run.py, exactly as from the command line; the app passes the settings as options and controls it
+through a small file (see hotkey.py). F8 and Pause/Break keep working too.
+Closing the window stops the bot.
+"""
+import glob
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RUNS = os.path.join(HERE, "runs")
+LOG = os.path.join(RUNS, "live.log")
+ERR = os.path.join(RUNS, "live.err")
+CONTROL = os.path.join(RUNS, "control.txt")
+SETTINGS = os.path.join(HERE, "settings.json")
+LEARNED = os.path.join(HERE, "learned.json")
+UI = os.path.join(HERE, "ui", "index.html")
+PY = os.path.join(HERE, ".venv", "Scripts", "python.exe")
+if not os.path.exists(PY):
+    PY = sys.executable.replace("pythonw.exe", "python.exe")
+
+DEFAULTS = {
+    "max_harvests": 500,      # stop after this many harvests
+    "idle_wait_min": 10,      # minutes to wait when nothing is ready
+    "tour_every_min": 10,     # minutes between "visit every table" rounds when idle
+    "bag_every": 10,          # check the bag every N harvests
+    "min_free": 3,            # go to the safe when fewer free bag slots than this
+    "fast_harvest": True,     # move on as soon as a harvest finishes
+    "idle_bank": True,        # deposit into the safe while waiting
+    "visit_tables": True,     # walk round the tables when no ready icon is in view
+}
+TOKEN = secrets.token_urlsafe(16)  # the page gets it; other web pages can't drive the bot
+os.makedirs(RUNS, exist_ok=True)
+
+
+def load_settings():
+    s = dict(DEFAULTS)
+    try:
+        s.update({k: v for k, v in json.load(open(SETTINGS, encoding="utf-8")).items() if k in DEFAULTS})
+    except (OSError, ValueError):
+        pass
+    return s
+
+
+def save_settings(new):
+    s = load_settings()
+    for k, v in new.items():
+        if k not in DEFAULTS:
+            continue
+        if isinstance(DEFAULTS[k], bool):
+            s[k] = bool(v)
+        else:
+            s[k] = max(1, min(100000, int(float(v))))
+    json.dump(s, open(SETTINGS, "w", encoding="utf-8"), indent=2)
+    return s
+
+
+def bot_args(s, extra=()):
+    a = ["--max-harvests", str(s["max_harvests"]), "--idle-wait", str(s["idle_wait_min"] * 60),
+         "--tour-every", str(s["tour_every_min"] * 60), "--bag-every", str(s["bag_every"]),
+         "--min-free", str(s["min_free"])]
+    if s["fast_harvest"]:
+        a.append("--fast-harvest")
+    if not s["idle_bank"]:
+        a.append("--no-idle-bank")
+    if not s["visit_tables"]:
+        a.append("--no-patrol")
+    return a + list(extra)
+
+
+class Bot:
+    def __init__(self):
+        self.proc = None
+        self.started = None
+        self.mode = "farm"
+        self.lock = threading.Lock()
+
+    def running(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def start(self, extra=(), mode="farm"):
+        with self.lock:
+            if self.running():
+                return False, "The bot is already running."
+            open(CONTROL, "w").write("run")
+            env = dict(os.environ, PYTHONUNBUFFERED="1", ROBRUN_CONTROL=CONTROL)
+            out, err = open(LOG, "w", encoding="utf-8"), open(ERR, "w", encoding="utf-8")
+            self.proc = subprocess.Popen([PY, os.path.join(HERE, "run.py")] + bot_args(load_settings(), extra),
+                                         cwd=HERE, env=env, stdout=out, stderr=err,
+                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self.started, self.mode = time.time(), mode
+            return True, "Started."
+
+    def control(self, cmd):
+        open(CONTROL, "w").write(cmd)
+
+    def stop(self, wait=6.0):
+        if not self.running():
+            return
+        self.control("stop")
+        t0 = time.time()
+        while self.running() and time.time() - t0 < wait:
+            time.sleep(0.1)
+        if self.running():
+            self.proc.kill()
+
+
+BOT = Bot()
+
+# ---------------------------------------------------------------- reading the log
+FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest first
+    (r">>> harvest (\d+)/(\d+)", lambda m: f"Harvested a table  ({m[1]} so far)", "good"),
+    (r"deposited \((\d+) clicks\)", lambda m: "Deposited the weed into the safe", "good"),
+    (r"weed stacks still in bag: ([1-9]\d*)", lambda m: f"{m[1]} stacks didn't fit in the safe", "warn"),
+    (r"nothing ready anywhere, waiting ([\d.]+)s", lambda m: f"Nothing ready, waiting {float(m[1]) / 60:.0f} min", "idle"),
+    (r"walking to a ready table", lambda m: "Walking to a ready table", "info"),
+    (r"no ready icon in range: visiting every table", lambda m: "Visiting every table to check them", "info"),
+    (r"downtime: depositing into the safe|bag nearly full: going to the safe", lambda m: "Going to the safe", "info"),
+    (r"^\s*bag: .*'free': (\d+)", lambda m: f"Bag checked: {m[1]} slots free", "info"),
+    (r"home: outside the grow room", lambda m: "Wandered out of the grow room, walking back", "warn"),
+    (r"gave up|couldn't get back|couldn't reach", lambda m: "Got stuck, trying again", "warn"),
+    (r"\*\*\* (.+) \*\*\*", lambda m: m[1], "info"),
+    (r"Selected hwnd \d+: 'ROB RUN'", lambda m: "Found the ROB RUN window", "good"),
+    (r"WindowPilot engine: ready|engine: already running", lambda m: "Input engine ready", "info"),
+    (r"stopping so nothing gets wasted", lambda m: "Stopped: couldn't reach the safe with a full bag", "bad"),
+    (r"window not found|isn't running|Open ROB RUN first", lambda m: "ROB RUN isn't open: start the game first", "bad"),
+]
+
+
+def read(path):
+    try:
+        return open(path, encoding="utf-8", errors="ignore").read()
+    except OSError:
+        return ""
+
+
+def status():
+    log, err = read(LOG), read(ERR)
+    lines = log.splitlines()
+    feed = []
+    t_cur = None
+    for ln in lines:
+        m = re.match(r"\[(\d\d:\d\d):\d\d\]", ln)
+        if m:
+            t_cur = m[1]
+            continue
+        for pat, fn, kind in FRIENDLY:
+            mm = re.search(pat, ln)
+            if mm:
+                feed.append({"t": t_cur or "", "text": fn(mm), "kind": kind})
+                break
+    harvests = len(re.findall(r">>> harvest \d+/", log))
+    deposits = len(re.findall(r"deposited \(\d+ clicks\)", log))
+    free = re.findall(r"'free': (\d+), 'usable': (\d+)", log)
+    running = BOT.running()
+    paused = False
+    for ln in reversed(lines):
+        if "Paused from the app" in ln or "Pause key: paused" in ln:
+            paused = True
+            break
+        if "Resumed from the app" in ln or "Pause key: resumed" in ln:
+            break
+    if running:
+        state = "paused" if paused else ("starting" if "screens saved to" not in log else "farming")
+    else:
+        state = "stopped"
+    error = None
+    code = None if BOT.proc is None else BOT.proc.poll()
+    if not running and code not in (None, 0):
+        last = [l.strip() for l in err.splitlines() if l.strip() and not l.startswith(" ")]
+        msg = last[-1] if last else f"The bot stopped unexpectedly (exit code {code})."
+        error = re.sub(r"^(SystemExit|\w+Error): ", "", msg)[:300]
+    # what it's doing right now: the last meaningful line
+    doing = ""
+    for ln in reversed(lines):
+        s = ln.strip()
+        if not s or s.startswith(("wp.", "timing", "[", "turn ")) or re.match(r"[a-z_.]+\s+\d+\s+\d+", s):
+            continue
+        doing = s
+        break
+    last_h = re.findall(r"\[(\d\d:\d\d):\d\d\][^\n]*\n\s*>>> harvest", log)
+    safe_frames = sorted(glob.glob(os.path.join(RUNS, "*", "*_safe_done.jpg")), key=os.path.getmtime)
+    import importlib
+    import learned
+    importlib.reload(learned)  # re-read learned.json (the bot updates it while farming)
+    lrn = {"tables": len(learned.table_spots()), "safe": learned.safe() is not None,
+           "map": learned.angle_sum() is not None}
+    return {
+        "state": state, "mode": BOT.mode, "error": error,
+        "uptime": int(time.time() - BOT.started) if running and BOT.started else 0,
+        "harvests": harvests, "deposits": deposits,
+        "bag_free": int(free[-1][0]) if free else None, "bag_size": int(free[-1][1]) if free else None,
+        "last_harvest": last_h[-1] if last_h else None,
+        "doing": doing[:140], "feed": feed[-60:][::-1],
+        "safe_seen": time.strftime("%H:%M", time.localtime(os.path.getmtime(safe_frames[-1]))) if safe_frames else None,
+        "learned": lrn,
+        "settings": load_settings(), "defaults": DEFAULTS,
+    }
+
+
+def latest_frame():
+    dirs = sorted(d for d in glob.glob(os.path.join(RUNS, "2*")) if os.path.isdir(d))
+    if not dirs:
+        return None
+    fs = sorted(glob.glob(os.path.join(dirs[-1], "*.jpg")))
+    for f in reversed(fs[-3:]):  # newest may still be being written
+        try:
+            if os.path.getsize(f) > 1000:
+                return open(f, "rb").read()
+        except OSError:
+            pass
+    return None
+
+
+def safe_crop():
+    """The LARGE SAFE header (with its $ value) from the last time the bot had the safe open."""
+    fs = sorted(glob.glob(os.path.join(RUNS, "*", "*_safe_done.jpg")), key=os.path.getmtime)
+    if not fs:
+        return None
+    import cv2
+    img = cv2.imread(fs[-1])
+    if img is None:
+        return None
+    h, w = img.shape[:2]
+    sx, sy = w / 1430, h / 804
+    crop = img[int(113 * sy):int(133 * sy), int(700 * sx):int(797 * sx)]  # just the "$1.880.000" part
+    ok, buf = cv2.imencode(".png", cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))
+    return buf.tobytes() if ok else None
+
+
+# ---------------------------------------------------------------- web server
+last_poll = [time.time()]
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype="application/json"):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode()
+        elif isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def ok_token(self):
+        return self.headers.get("X-App-Token") == TOKEN or f"t={TOKEN}" in self.path
+
+    def do_GET(self):
+        p = self.path.split("?")[0]
+        if p == "/icon.png":
+            try:
+                return self.send(200, open(os.path.join(HERE, "ui", "icon.png"), "rb").read(), "image/png")
+            except OSError:
+                return self.send(404, {})
+        if p == "/":
+            html = read(UI).replace("__TOKEN__", TOKEN)
+            return self.send(200, html, "text/html; charset=utf-8")
+        if not self.ok_token():
+            return self.send(403, {"error": "forbidden"})
+        last_poll[0] = time.time()
+        if p == "/api/status":
+            return self.send(200, status())
+        if p == "/api/frame.jpg":
+            b = latest_frame()
+            return self.send(200, b, "image/jpeg") if b else self.send(404, {})
+        if p == "/api/safe.png":
+            b = safe_crop()
+            return self.send(200, b, "image/png") if b else self.send(404, {})
+        if p == "/api/log":
+            return self.send(200, {"log": read(LOG)[-20000:], "err": read(ERR)[-4000:]})
+        self.send(404, {})
+
+    def do_POST(self):
+        if not self.ok_token():
+            return self.send(403, {"error": "forbidden"})
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            data = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            data = {}
+        p = self.path.split("?")[0]
+        if p == "/api/start":
+            ok, msg = BOT.start()
+            return self.send(200, {"ok": ok, "msg": msg})
+        if p == "/api/deposit":
+            ok, msg = BOT.start(["--bank-now"], mode="deposit")
+            return self.send(200, {"ok": ok, "msg": msg})
+        if p == "/api/pause":
+            BOT.control("pause")
+            return self.send(200, {"ok": True})
+        if p == "/api/resume":
+            BOT.control("run")
+            return self.send(200, {"ok": True})
+        if p == "/api/stop":
+            threading.Thread(target=BOT.stop, daemon=True).start()
+            return self.send(200, {"ok": True})
+        if p == "/api/settings":
+            return self.send(200, {"ok": True, "settings": save_settings(data)})
+        if p == "/api/reset_settings":
+            json.dump(DEFAULTS, open(SETTINGS, "w", encoding="utf-8"), indent=2)
+            return self.send(200, {"ok": True, "settings": load_settings()})
+        if p == "/api/forget_base":
+            if BOT.running():
+                return self.send(200, {"ok": False, "msg": "Stop the bot first."})
+            if os.path.exists(LEARNED):
+                shutil.copy(LEARNED, LEARNED + ".bak")
+                os.remove(LEARNED)
+            return self.send(200, {"ok": True})
+        self.send(404, {})
+
+
+def find_edge():
+    for p in (os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+              os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
+              os.path.expandvars(r"%LocalAppData%\Microsoft\Edge\Application\msedge.exe")):
+        if os.path.exists(p):
+            return p
+    return shutil.which("msedge")
+
+
+def main():
+    srv = None
+    for port in (47840, 47841, 47842, 0):
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+            break
+        except OSError:
+            continue
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    print("ROB RUN Farm Bot app:", url)
+    edge = find_edge()
+    if edge and "--browser" not in sys.argv:
+        profile = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "RobRunFarmBot", "window")
+        win = subprocess.Popen([edge, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1200,880",
+                                "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"])
+        win.wait()                       # the window was closed
+        time.sleep(1.0)
+        while time.time() - last_poll[0] < 4:  # Edge handed the window to another process: keep going
+            time.sleep(2)
+    else:
+        import webbrowser
+        webbrowser.open(url)
+        while time.time() - last_poll[0] < 30:  # until the tab is closed
+            time.sleep(5)
+    BOT.stop()
+    srv.shutdown()
+
+
+if __name__ == "__main__":
+    main()
