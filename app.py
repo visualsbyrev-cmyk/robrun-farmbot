@@ -445,7 +445,23 @@ def set_window_icon(title, ico):
         u.SendMessageW(hwnd, 0x80, 0, small)          # WM_SETICON, ICON_SMALL
 
 
+def focus_existing(title):
+    """If the app is already open, bring it to the front and return True."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    u.FindWindowW.restype = wintypes.HWND
+    hwnd = u.FindWindowW(None, title)
+    if not hwnd:
+        return False
+    u.ShowWindow(hwnd, 9)  # SW_RESTORE
+    u.SetForegroundWindow(hwnd)
+    return True
+
+
 def main():
+    if focus_existing("Rob Run Farm Bot"):
+        return  # already open: one app at a time (two would fight over the bot)
     try:  # our own taskbar entry (not grouped under Python), so it shows our icon
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RobRun.FarmBot")
@@ -473,8 +489,7 @@ def main():
         ico = os.path.join(HERE, "ui", "icon.ico")
         api._window.events.shown += lambda: threading.Thread(
             target=set_window_icon, args=("Rob Run Farm Bot", ico), daemon=True).start()
-        webview.start(private_mode=False, storage_path=os.path.join(os.environ.get("LOCALAPPDATA", HERE),
-                                                                   "RobRunFarmBot", "webview"))
+        webview.start()  # private mode: a fresh browser profile each run, so a stuck old one can't block it
     else:  # no pywebview: Edge app window (with the normal Windows title bar)
         edge = find_edge()
         if edge:
