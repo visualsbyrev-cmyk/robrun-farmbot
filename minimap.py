@@ -58,7 +58,7 @@ def position(img, heading_deg):
     o = outline(img)
     if o is None:
         return None
-    cx, cy, _ = o
+    cx, cy = o[0], o[1]
     vx, vy = cx - PLAYER[0], cy - PLAYER[1]          # screen: x right, y down; up = camera forward
     h = math.radians(heading_deg)
     e = vx * math.cos(h) - vy * math.sin(h)          # building centre seen from the player, world frame
