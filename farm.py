@@ -154,6 +154,7 @@ class Bot:
         detours = 0
         prev = None            # (cx, w) after the last walk, for stuck detection
         stuck = 0
+        hidden = 0             # times turning toward the icon hid it behind something
         for step in range(max_steps):
             await asyncio.sleep(0.25)
             _, d = await self.see(f"_goto_{kind}")
@@ -165,10 +166,20 @@ class Bot:
                 return True
             if not icons and last_turn:
                 # Turning toward it hid it: something (pillar, wall) is between camera and table.
+                hidden += 1
                 side = "a" if last_turn < 0 else "d"
-                print(f"  [{step}] icon hidden after turning, obstacle: undo turn, walk w+{side}")
                 await self.look(-last_turn)
-                await self.call("hold_key", keys=f"w+{side}", seconds=0.6)
+                if hidden >= 2:
+                    # the diagonal step didn't get us past it (wedged between a pillar and a table):
+                    # back off and go around on the OTHER side, a bit further each time
+                    other = "d" if (side == "a") == (hidden % 2 == 0) else "a"
+                    print(f"  [{step}] still blocked ({hidden}x): back up, go around on the {other} side")
+                    await self.call("hold_key", keys="s", seconds=0.8)
+                    await self.call("hold_key", keys=other, seconds=0.8 + 0.3 * (hidden // 2))
+                    await self.call("hold_key", keys="w", seconds=0.6)
+                else:
+                    print(f"  [{step}] icon hidden after turning, obstacle: undo turn, walk w+{side}")
+                    await self.call("hold_key", keys=f"w+{side}", seconds=0.6)
                 last_turn = 0
                 continue
             if not icons:
