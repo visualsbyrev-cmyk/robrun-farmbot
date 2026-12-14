@@ -538,7 +538,7 @@ class Bot:
             await self.turn(int(err * COUNTS_PER_DEG))
         return img, d, h, p
 
-    async def walk_to(self, target, tol=1.2, max_steps=30) -> bool:
+    async def walk_to(self, target, tol=1.2, max_steps=30, to_safe=False) -> bool:
         """Walk to a minimap point (east, north), re-aiming every step; sidestep when the position stops changing."""
         import math
         hist = []
@@ -552,8 +552,8 @@ class Bot:
             dist = math.hypot(de, dn)
             if dist <= tol:
                 return True
-            if inventory.safe_prompt(img):
-                return True
+            if to_safe and inventory.safe_prompt(img):
+                return True  # only counts as arrived on a trip TO the safe
             hist.append(p)
             if len(hist) >= 4 and math.hypot(hist[-1][0] - hist[-4][0], hist[-1][1] - hist[-4][1]) < 0.6:
                 # go around: back off, sidestep clearly to one side, then push forward past the obstacle;
@@ -657,10 +657,10 @@ class Bot:
         print(f"  nav: at ({p[0]:.1f},{p[1]:.1f}), heading {h:.0f}")
         if math.hypot(p[0] - safe_pos[0], p[1] - safe_pos[1]) > 3:
             for door in learned.safe_route():
-                if await self.walk_to(door):
+                if await self.walk_to(door, to_safe=True):
                     break
                 print(f"  nav: couldn't reach doorway point {door}, trying the next")
-        if not await self.walk_to(safe_pos, tol=1.0):
+        if not await self.walk_to(safe_pos, tol=1.0, to_safe=True):
             print("  nav: couldn't reach the safe spot")
         for bearing in (safe_facing, safe_facing + 15, safe_facing - 15, safe_facing + 30, safe_facing - 30):
             img, d, h, p = await self.face(bearing)
