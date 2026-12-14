@@ -261,10 +261,21 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def local_only(self):
+        """Refuse requests not addressed to this PC (blocks DNS-rebinding pages from reading the token)
+        and POSTs sent by other web pages."""
+        port = self.server.server_address[1]
+        if self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or origin in (f"http://127.0.0.1:{port}", f"http://localhost:{port}")
+
     def ok_token(self):
         return self.headers.get("X-App-Token") == TOKEN or f"t={TOKEN}" in self.path
 
     def do_GET(self):
+        if not self.local_only():
+            return self.send(403, {"error": "forbidden"})
         p = self.path.split("?")[0]
         if p == "/icon.png":
             try:
@@ -290,7 +301,7 @@ class H(BaseHTTPRequestHandler):
         self.send(404, {})
 
     def do_POST(self):
-        if not self.ok_token():
+        if not self.local_only() or not self.ok_token():
             return self.send(403, {"error": "forbidden"})
         n = int(self.headers.get("Content-Length") or 0)
         try:
