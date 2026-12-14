@@ -41,7 +41,10 @@ DEFAULTS = {
     "fast_harvest": True,     # move on as soon as a harvest finishes
     "idle_bank": True,        # deposit into the safe while waiting
     "visit_tables": True,     # walk round the tables when no ready icon is in view
+    "overlay": True,          # small in-game strip showing what the bot is doing
+    "overlay_pos": "top-right",
 }
+OVERLAY_POS = ("top-right", "top-middle", "bottom-middle")
 TOKEN = secrets.token_urlsafe(16)  # the page gets it; other web pages can't drive the bot
 os.makedirs(RUNS, exist_ok=True)
 
@@ -62,6 +65,9 @@ def save_settings(new):
             continue
         if isinstance(DEFAULTS[k], bool):
             s[k] = bool(v)
+        elif isinstance(DEFAULTS[k], str):
+            if v in OVERLAY_POS:
+                s[k] = v
         else:
             s[k] = max(1, min(100000, int(float(v))))
     json.dump(s, open(SETTINGS, "w", encoding="utf-8"), indent=2)
@@ -119,6 +125,36 @@ class Bot:
 
 
 BOT = Bot()
+
+
+class Overlay:
+    """The in-game strip (overlay.py), its own process; restarted when its settings change."""
+    def __init__(self):
+        self.proc = None
+        self.url = None
+        self.cfg = None
+
+    def sync(self):
+        s = load_settings()
+        cfg = (s["overlay"], s["overlay_pos"])
+        if cfg == self.cfg and (not s["overlay"] or (self.proc and self.proc.poll() is None)):
+            return
+        self.stop()
+        self.cfg = cfg
+        if s["overlay"] and self.url:
+            pyw = PY.replace("python.exe", "pythonw.exe")
+            env = dict(os.environ, ROBRUN_APP=self.url, ROBRUN_TOKEN=TOKEN)
+            self.proc = subprocess.Popen([pyw if os.path.exists(pyw) else PY, os.path.join(HERE, "overlay.py"),
+                                          s["overlay_pos"]], cwd=HERE, env=env,
+                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def stop(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+        self.proc = None
+
+
+OVERLAY = Overlay()
 
 # ---------------------------------------------------------------- reading the log
 FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest first
@@ -386,9 +422,12 @@ class H(BaseHTTPRequestHandler):
             threading.Thread(target=BOT.stop, daemon=True).start()
             return self.send(200, {"ok": True})
         if p == "/api/settings":
-            return self.send(200, {"ok": True, "settings": save_settings(data)})
+            saved = save_settings(data)
+            OVERLAY.sync()
+            return self.send(200, {"ok": True, "settings": saved})
         if p == "/api/reset_settings":
             json.dump(DEFAULTS, open(SETTINGS, "w", encoding="utf-8"), indent=2)
+            OVERLAY.sync()
             return self.send(200, {"ok": True, "settings": load_settings()})
         if p == "/api/forget_base":
             if BOT.running():
@@ -477,6 +516,8 @@ def main():
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     print("ROB RUN Farm Bot app:", url)
+    OVERLAY.url = url.rstrip("/")
+    OVERLAY.sync()
     try:
         import webview  # pywebview: a borderless window with our own title bar
     except ImportError:
@@ -505,6 +546,7 @@ def main():
             webbrowser.open(url)
             while time.time() - last_poll[0] < 30:
                 time.sleep(5)
+    OVERLAY.stop()
     BOT.stop()
     srv.shutdown()
 

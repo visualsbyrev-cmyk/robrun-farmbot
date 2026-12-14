@@ -45,6 +45,7 @@ button{font:600 12.5px/1 var(--body);color:var(--ink);min-height:30px;padding:0 
   border:1px solid var(--line);background:rgba(255,255,255,.07);cursor:pointer;transition:background .12s,border-color .12s}
 button:hover:not(:disabled){background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.16)}
 button:disabled{opacity:.4;cursor:default}
+button[aria-pressed=true]{background:rgba(255,197,49,.16);color:var(--lime);border-color:rgba(255,197,49,.45)}
 .lime{background:var(--lime);color:var(--limeink);border-color:var(--lime);font-weight:700}
 .lime:hover:not(:disabled){background:#ffd35e;border-color:#ffd35e}
 .warn{color:var(--red);border-color:rgba(255,107,107,.35);background:rgba(255,107,107,.08)}
@@ -328,18 +329,29 @@ const BOOLS = [
   { k: "fast_harvest", l: "Fast harvest", h: "Move on the moment a harvest finishes" },
   { k: "idle_bank", l: "Deposit while waiting", h: "Empty the bag into the safe in downtime" },
   { k: "visit_tables", l: "Visit every table", h: "Walk round when no ready plant is in view" },
+  { k: "overlay", l: "In-game overlay", h: "A small strip over the game showing what the bot is doing. Clicks go through it." },
 ];
+const POS = [["top-right", "Top right"], ["top-middle", "Top middle"], ["bottom-middle", "Bottom middle"]];
 let saved = null, last = {}, safeStamp = null, feedSig = "";
 
 function buildSettings(s) {
   $("setNums").innerHTML = `<span class="sect">Timing</span>` + NUMS.map(f =>
     `<div class="srow"><span><span class="l">${f.l}</span><span class="h">${f.h}</span></span><span class="num"><input type="number" data-k="${f.k}" min="${f.min}" max="${f.max}" value="${s[f.k]}"><span>${f.u}</span></span></div>`).join("");
   $("setBools").innerHTML = `<span class="sect">Behaviour</span>` + BOOLS.map(f =>
-    `<label class="chk"><input type="checkbox" data-k="${f.k}" ${s[f.k] ? "checked" : ""}><span><span class="l">${f.l}</span><span class="h">${f.h}</span></span></label>`).join("");
+    `<label class="chk"><input type="checkbox" data-k="${f.k}" ${s[f.k] ? "checked" : ""}><span><span class="l">${f.l}</span><span class="h">${f.h}</span></span></label>`).join("")
+    + `<div class="srow"><span><span class="l">Overlay position</span><span class="h">Where the strip sits on the game</span></span><span class="btnrow" id="posBtns">`
+    + POS.map(([v, t]) => `<button type="button" data-pos="${v}" aria-pressed="${s.overlay_pos === v}">${t}</button>`).join("") + `</span></div>`;
+  document.querySelectorAll("#posBtns button").forEach(b => b.onclick = () => {
+    document.querySelectorAll("#posBtns button").forEach(x => x.setAttribute("aria-pressed", x === b)); markDirty();
+  });
   document.querySelectorAll("[data-pane=settings] input").forEach(i => i.addEventListener("input", markDirty));
 }
-const readSettings = () => { const o = {}; document.querySelectorAll("[data-pane=settings] input").forEach(i => o[i.dataset.k] = i.type === "checkbox" ? i.checked : +i.value); return o; };
-function markDirty() { const d = JSON.stringify(readSettings()) !== JSON.stringify(saved); $("setNote").textContent = d ? "Unsaved changes" : "Changes are used the next time you press Start farming."; }
+const readSettings = () => {
+  const o = {}; document.querySelectorAll("[data-pane=settings] input").forEach(i => o[i.dataset.k] = i.type === "checkbox" ? i.checked : +i.value);
+  const p = document.querySelector("#posBtns button[aria-pressed=true]"); if (p) o.overlay_pos = p.dataset.pos;
+  return o;
+};
+function markDirty() { const r = readSettings(), d = Object.keys(r).some(k => r[k] !== saved[k]); $("setNote").textContent = d ? "Unsaved changes" : "Changes are used the next time you press Start farming."; }
 async function saveSettings() { const r = await api("/api/settings", readSettings()); saved = r.settings; buildSettings(saved); markDirty(); toast("Settings saved"); }
 
 function toast(msg, bad) { const t = $("toast"); t.textContent = msg; t.className = "toast show" + (bad ? " bad" : ""); clearTimeout(t._h); t._h = setTimeout(() => t.className = "toast", 2400); }

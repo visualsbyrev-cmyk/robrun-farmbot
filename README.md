@@ -22,6 +22,10 @@ settings, and watch what it's doing.
 4. **Hands off the game** while it farms. To stop: **Stop** in the app, or **F8** from anywhere
    (even in game). **Pause/Break** pauses and resumes.
 
+**In-game overlay:** while ROB RUN is in front, a small strip on the game shows what the bot is doing,
+your harvests and your safe's value. Clicks go straight through it. Turn it off or move it in the app's
+**Settings**.
+
 The first few harvests are a bit slower: **it learns your base by itself** (where your tables and safe
 are) and gets faster once it knows. Moved to a new base? App > **Base** > **Forget my base**.
 
@@ -126,6 +130,7 @@ Every run saves its frames to `runs\<time>\` and writes `timing.txt` there, whic
 | File | What |
 |---|---|
 | `app.py` / `ui/` / `Open App.bat` | The app (same look as Rob Run Overlay): start/pause/stop, settings, live view, safe value |
+| `overlay.py` | The in-game strip (click-through, never takes focus; not in the bot's screenshots) |
 | `ocr.ps1` | Reads the safe's $ value with Windows' built-in OCR |
 | `install.bat` / `start.bat` / `run.py` | One-click setup, console start, and the launcher that starts the WindowPilot engine |
 | `farm.py` | The bot: main loop, walking (`goto`), table tour, bag check, safe trip (minimap route), deposit |
