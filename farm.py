@@ -155,6 +155,7 @@ class Bot:
         prev = None            # (cx, w) after the last walk, for stuck detection
         stuck = 0
         hidden = 0             # times turning toward the icon hid it behind something
+        aim_streak = 0         # turns in a row without walking
         for step in range(max_steps):
             await asyncio.sleep(0.25)
             _, d = await self.see(f"_goto_{kind}")
@@ -226,12 +227,18 @@ class Bot:
                     self.gain = max(0.4, min(4.0, 0.5 * self.gain + 0.5 * measured))
                 elif (off > 0) != (aim_off > 0) and abs(off) > AIM_TOL:
                     self.gain *= 0.6  # overshot past the icon: turn less next time
-            if abs(off) > AIM_TOL:
+            if abs(off) > AIM_TOL and aim_streak < 5:
+                aim_streak += 1
                 last_turn = int(max(-600, min(600, off * self.gain)))
                 aim_off = off
                 print(f"      turn {last_turn:+d} (gain {self.gain:.2f})")
                 await self.look(last_turn)
                 continue
+            if aim_streak >= 5:
+                # 5 turns without a step: flipping between two ready tables (or chasing a jittery icon).
+                # Step toward whatever is ahead; getting closer settles which table we're going to.
+                print(f"  [{step}] aiming isn't settling: stepping forward anyway")
+            aim_streak = 0
             last_turn = 0
             aim_off = None
             if prev and abs(prev[0] - cx) < 6 and abs(prev[1] - w) < 2:
