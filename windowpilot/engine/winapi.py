@@ -356,7 +356,21 @@ def bg_key(hwnd: int, combo: str) -> int:
 # ------------------------------------------------- foreground fallback input
 # Real SendInput-style input. Needed for games / apps that ignore posted
 # messages, and for modifier combos. It briefly focuses the target, then puts
-# your previous window and cursor back.
+# your previous window and cursor back -- unless that window opted out by setting
+# the window property "WindowPilot.NoRestore" (e.g. a bot's own control panel:
+# focus should stay on the game it drives, not bounce back to the panel).
+NO_RESTORE_PROP = "WindowPilot.NoRestore"
+
+
+def _wants_no_restore(hwnd: int) -> bool:
+    try:
+        ctypes.windll.user32.GetPropW.restype = ctypes.c_void_p
+        ctypes.windll.user32.GetPropW.argtypes = [wintypes.HWND, wintypes.LPCWSTR]
+        return bool(ctypes.windll.user32.GetPropW(hwnd, NO_RESTORE_PROP))
+    except Exception:
+        return False
+
+
 class _Foreground:
     def __init__(self, hwnd: int):
         self.hwnd = hwnd
@@ -379,7 +393,8 @@ class _Foreground:
         time.sleep(0.05)
         try:
             win32api.SetCursorPos(self.prev_pos)
-            if self.prev_fg and self.prev_fg != self.hwnd and win32gui.IsWindow(self.prev_fg):
+            if (self.prev_fg and self.prev_fg != self.hwnd and win32gui.IsWindow(self.prev_fg)
+                    and not _wants_no_restore(self.prev_fg)):
                 win32api.keybd_event(0x12, 0, 0, 0)
                 win32api.keybd_event(0x12, 0, win32con.KEYEVENTF_KEYUP, 0)
                 win32gui.SetForegroundWindow(self.prev_fg)

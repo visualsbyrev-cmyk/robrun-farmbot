@@ -461,7 +461,8 @@ class WindowApi:
 
 
 def set_window_icon(title, ico):
-    """Give our window the RR icon (title bar, Alt+Tab, taskbar) instead of Python's."""
+    """Give our window the RR icon (title bar, Alt+Tab, taskbar) instead of Python's, and tell
+    WindowPilot not to bring it back on top after each game input."""
     import ctypes
     from ctypes import wintypes
     u = ctypes.windll.user32
@@ -476,6 +477,10 @@ def set_window_icon(title, ico):
         time.sleep(0.1)
     else:
         return
+    # When the bot briefly focuses the game, WindowPilot puts the previously active window back on top.
+    # Not this one: if you pressed Start here, the game should stay in front while it farms.
+    u.SetPropW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.HANDLE]
+    u.SetPropW(hwnd, "WindowPilot.NoRestore", 1)
     big = u.LoadImageW(None, ico, 1, 48, 48, 0x10)    # IMAGE_ICON, LR_LOADFROMFILE
     small = u.LoadImageW(None, ico, 1, 16, 16, 0x10)
     if big:
