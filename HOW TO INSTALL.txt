@@ -1,0 +1,21 @@
+ROB RUN Farm Bot - how to install and use
+==========================================
+
+INSTALL (once)
+  1. Make sure this folder is unzipped (not opened inside the zip).
+  2. Double-click install.bat
+     If Windows says "Windows protected your PC": click More info, then Run anyway.
+     It sets everything up (a few minutes) and puts "ROB RUN Farm Bot" on your desktop.
+
+USE
+  1. In ROB RUN: Display mode = Borderless Windowed, resolution = 16:9 (1920x1080, 2560x1440...).
+  2. Walk into your grow room.
+  3. Double-click "ROB RUN Farm Bot" on your desktop, press Start farming.
+  4. Hands off the game while it farms.
+     Stop: the Stop button, or F8 (works in game too). Pause/Break pauses.
+
+The first few harvests are slower while it learns where your tables and safe are.
+Moved base? In the app: Base > Forget my base.
+
+Unofficial fan tool, not made by Kefir. Use at your own risk.
+More help: README.md

@@ -1,27 +1,60 @@
-# ROB RUN farm bot
+# ROB RUN Farm Bot
 
-Auto-farms grow tables in **ROB RUN** (the Steam game): finds ready tables, walks to them, harvests,
-checks the bag, and deposits into the safe, including whenever there's nothing ready to harvest.
-It watches the game through screenshots and plays with real keyboard/mouse input, so it needs the
-game window and you should keep your hands off while it runs (use the hotkeys below).
+Auto-farms your grow room in **ROB RUN** (the Steam game): finds ready tables, walks to them, harvests,
+and deposits the weed into your safe, all night if you want. Comes with an app to start/stop it, change
+settings, and watch what it's doing.
 
-## Quick start (Windows)
+**[⬇ Download (Windows)](https://github.com/visualsbyrev-cmyk/robrun-farmbot/releases/latest/download/robrun-farmbot.zip)**
 
-1. Download this repo: green **Code** button > **Download ZIP**, or the zip from **Releases**. Unzip it anywhere.
-2. Double-click **`install.bat`**. It installs Python if you don't have it and sets everything up
-   (a few minutes the first time), then puts **ROB RUN Farm Bot** on your desktop.
-3. Open ROB RUN (any **16:9** resolution, windowed or borderless) and stand in your grow room.
-4. Double-click **ROB RUN Farm Bot**. The app opens: press **Start farming** and keep your hands off the
-   game. **Stop** / **Pause** are in the app, and **F8** / **Pause/Break** work from inside the game too.
+## Install (once, about 5 minutes)
 
-That's it. Nothing else to install: it drives the game through the bundled **WindowPilot** engine
-(`windowpilot/`, started automatically in the background) and plain image matching (OpenCV).
+1. **Download** the zip above and **unzip it** anywhere you like (right-click > *Extract All*).
+   Don't run it from inside the zip.
+2. Open the folder and double-click **`install.bat`**.
+   - If Windows says *"Windows protected your PC"*, click **More info > Run anyway**.
+   - It installs Python if you don't have it, sets everything up, and puts **ROB RUN Farm Bot** on your desktop.
 
-**It learns your base by itself.** Every base is laid out differently, so the bot learns yours while it
-plays and saves it in `learned.json`: how your building sits on the minimap (a few seconds), where your
-tables are (after a few harvests) and where your safe is (after its first trip there). Until then it
-finds the safe and far tables by sight, which is slower; afterwards it walks straight there using the
-minimap and walks back if it wanders out of the grow room.
+## Use it
+
+1. In ROB RUN, set **Display mode: Borderless Windowed** and a **16:9 resolution** (1920x1080, 2560x1440, ...).
+2. Walk into your **grow room**.
+3. Double-click **ROB RUN Farm Bot** on your desktop and press **Start farming**.
+4. **Hands off the game** while it farms. To stop: **Stop** in the app, or **F8** from anywhere
+   (even in game). **Pause/Break** pauses and resumes.
+
+The first few harvests are a bit slower: **it learns your base by itself** (where your tables and safe
+are) and gets faster once it knows. Moved to a new base? App > **Base** > **Forget my base**.
+
+### Good to know
+
+- It plays with real keyboard and mouse input and briefly brings the game to the front when it moves,
+  so leave the PC alone while it runs (watching something on a second screen is fine).
+- It deposits into a **safe in or next to your grow room**. Keep some free bag slots.
+- If the bot gets stuck it walks back into the grow room and tries again; the **Activity** list in the
+  app shows what it's doing, and **Full log** has every detail.
+- Unofficial fan tool, not made by or linked to Kefir. Botting may be against the game's rules:
+  **use it at your own risk.**
+
+### Problems?
+
+| Problem | Fix |
+|---|---|
+| "ROB RUN isn't open" | Start the game first, then press Start farming. |
+| "not 16:9" | Set the game to a 16:9 resolution (see `AGENTS.md` for other screens). |
+| It doesn't move or turn | Use **Borderless Windowed**, not Fullscreen. |
+| App window blank or won't open | Close it, double-click the shortcut again. Still nothing: run `install.bat` again. |
+| Anything else | Open the folder in Claude Code or another AI agent: `AGENTS.md` tells it how to fix the bot. |
+
+## How it works
+
+It watches the game through screenshots and drives it through the bundled **WindowPilot** engine
+(`windowpilot/`, started automatically in the background), using plain image matching (OpenCV), the
+HUD minimap to find its way, and Windows' built-in text recognition to read the safe's value.
+Nothing is sent anywhere: everything runs on your PC.
+
+It saves what it learns about your base in `learned.json`: how your building sits on the minimap
+(a few seconds), where your tables are (after a few harvests) and where your safe is (after its first
+trip there). Until then it finds the safe and far tables by sight, which is slower.
 
 ## What makes it good
 
@@ -29,9 +62,9 @@ minimap and walks back if it wanders out of the grow room.
   ~400 icons. Under the purple grow lights the check is pale, and a naive filter misses it. On a
   labelled test set it found 12/12 ready icons with 0 false alarms, same as Claude Haiku and Opus
   reading the screenshots, but 7-8x faster (~0.2 s a frame, no tokens).
-- **Checks every table, even far ones.** Icons only draw near a table. When nothing ready is in view,
-  the bot tilts the camera up, looks for the purple grow lamps (every table has them, visible from
-  across the room) and tours the farthest lamps it hasn't visited until hidden ready icons appear.
+- **Checks every table, even far ones.** Icons only draw near a table, so when nothing ready is in
+  view it walks to every table spot it has learned and looks around there (before that, it tours the
+  room by the purple grow lamps).
 - **Fast harvests.** It moves on as soon as the table's Harvest option greys out (~7-8 s), not after a
   fixed 12 s.
 - **Locks on.** With several ready tables in view it tracks one icon across turns instead of
