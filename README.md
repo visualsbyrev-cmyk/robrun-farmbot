@@ -4,15 +4,21 @@ Auto-farms your grow room in **ROB RUN** (the Steam game): finds ready tables, w
 and deposits the weed into your safe, all night if you want. Comes with an app to start/stop it, change
 settings, and watch what it's doing.
 
-**[⬇ Download (Windows)](https://github.com/visualsbyrev-cmyk/robrun-farmbot/releases/latest/download/robrun-farmbot.zip)**
+**[⬇ Download the installer (Windows)](https://github.com/visualsbyrev-cmyk/robrun-farmbot/releases/latest/download/RobRunFarmBot-Setup.exe)**
 
 ## Install (once, about 5 minutes)
 
-1. **Download** the zip above and **unzip it** anywhere you like (right-click > *Extract All*).
-   Don't run it from inside the zip.
-2. Open the folder and double-click **`install.bat`**.
-   - If Windows says *"Windows protected your PC"*, click **More info > Run anyway**.
-   - It installs Python if you don't have it, sets everything up, and puts **ROB RUN Farm Bot** on your desktop.
+1. Run **RobRunFarmBot-Setup.exe**.
+   - Windows may say *"Windows protected your PC"* because the installer isn't code-signed: click
+     **More info > Run anyway**.
+2. Click through the setup. It downloads Python and a few packages the first time (needs internet),
+   then puts **Rob Run Farm Bot** in your Start menu and on your desktop.
+
+Remove it any time from **Settings > Apps** like any other program. Installing a newer version over
+it keeps your settings and what it learned about your base.
+
+<sub>Prefer no installer? Get [the zip](https://github.com/visualsbyrev-cmyk/robrun-farmbot/releases/latest/download/robrun-farmbot.zip),
+unzip it, and double-click `install.bat`.</sub>
 
 ## Use it
 
@@ -39,6 +45,26 @@ are) and gets faster once it knows. Moved to a new base? App > **Base** > **Forg
 - Unofficial fan tool, not made by or linked to Kefir. Botting may be against the game's rules:
   **use it at your own risk.**
 
+### "Virus detected"?
+
+Some antivirus programs and browsers flag tools like this one by guesswork (heuristics), because it
+presses keys and moves the mouse for you and runs setup scripts. It isn't a virus: all the code is
+here to read, and Windows Defender with current signatures finds nothing in the installer or the zip.
+
+**Don't turn your antivirus or browser protection off.** If you trust this download, allow just
+this one file instead:
+
+- **Windows Security**: *Virus & threat protection > Protection history*, open the blocked item,
+  **Actions > Allow on device**.
+- **Chrome / Edge**: open the downloads list, and on the blocked file choose **Keep** (or
+  *Download dangerous file*), if it offers it.
+- Another antivirus (Avast, Norton, ...): restore it from its quarantine and add an exception
+  for that file only.
+
+The detection name helps: one ending in `!ml` (e.g. `Trojan:Script/Wacatac.B!ml`) is a
+machine-learning guess. You can report it as a false positive at
+<https://www.microsoft.com/wdsi/filesubmission>.
+
 ### Problems?
 
 | Problem | Fix |
@@ -46,7 +72,7 @@ are) and gets faster once it knows. Moved to a new base? App > **Base** > **Forg
 | "ROB RUN isn't open" | Start the game first, then press Start farming. |
 | "not 16:9" | Set the game to a 16:9 resolution (see `AGENTS.md` for other screens). |
 | It doesn't move or turn | Use **Borderless Windowed**, not Fullscreen. |
-| App window blank or won't open | Close it, double-click the shortcut again. Still nothing: run `install.bat` again. |
+| App window blank or won't open | Close it, open it again. Still nothing: run the installer again. |
 | Anything else | Open the folder in Claude Code or another AI agent: `AGENTS.md` tells it how to fix the bot. |
 
 ## How it works

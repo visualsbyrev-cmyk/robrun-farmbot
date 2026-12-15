@@ -20,5 +20,8 @@ Turn it off or move it in the app's Settings.
 The first few harvests are slower while it learns where your tables and safe are.
 Moved base? In the app: Base > Forget my base.
 
+"Virus detected"? It's a false positive from heuristics (it presses keys for you).
+Don't turn your antivirus off: allow just this file (Windows Security > Protection history > Allow).
+
 Unofficial fan tool, not made by Kefir. Use at your own risk.
 More help: README.md
