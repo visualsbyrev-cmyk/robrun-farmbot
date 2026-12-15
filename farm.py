@@ -47,6 +47,7 @@ class Bot:
         self.n = 0
         self.times = {}  # name -> [ms, ...] for the timing report
         self.gain = COUNTS_PER_PX  # mouse counts per px of icon offset, learned while turning
+        self.sens = 1.0  # this player's mouse sensitivity vs the reference (set by calibrate_sensitivity)
         self.yaw = 0  # camera heading in mouse counts since start
         self.fx = 1.0  # screenshot px per 1430-wide detection px (1.0 unless the window is small)
         self.h_ref, self.yaw_ref = None, 0  # last known compass heading and the yaw it was read at
@@ -126,10 +127,60 @@ class Bot:
         finally:
             self._t(name, t0)
 
+    async def _send_look(self, dx, dy, duration=None):
+        """Mouse movement in REFERENCE counts (the sensitivity the bot was tuned at), scaled to this
+        player's sensitivity (self.sens) and split into WindowPilot's 1500-count steps."""
+        rx, ry = round(dx * self.sens), round(dy * self.sens)
+        while rx or ry:
+            sx, sy = max(-1500, min(1500, rx)), max(-1500, min(1500, ry))
+            d = duration if duration is not None else max(0.15, max(abs(sx), abs(sy)) / 2000)
+            await self.call("look", dx=sx, dy=sy, duration=d)
+            rx, ry = rx - sx, ry - sy
+
     async def look(self, dx):
         dx = int(max(-1500, min(1500, dx)))
-        await self.call("look", dx=dx, duration=max(0.15, abs(dx) / 2000))
-        self.yaw += dx  # camera heading in mouse counts (only look() turns the camera)
+        await self._send_look(dx, 0)
+        self.yaw += dx  # camera heading in reference counts (only look() turns the camera)
+
+    async def tilt(self, dy, duration=0.3):
+        """Camera up (negative) / down (positive), in reference counts."""
+        await self._send_look(0, dy, duration)
+
+    async def calibrate_sensitivity(self):
+        """Measure this player's mouse sensitivity with the HUD compass: turn a known amount and read how
+        many degrees it turned. Everything the bot does with the camera is then scaled to match (the
+        reference is the sensitivity it was tuned at: 19.4 counts per degree). Takes a few seconds."""
+        import statistics
+        self.sens = 1.0
+        h0 = None
+        for _ in range(6):  # find the "N" on the compass
+            img, _ = await self.see("_cal")
+            h0 = compass_heading(img)
+            if h0 is not None:
+                break
+            await self.call("look", dx=900, dy=0, duration=0.4)  # raw counts: some heading change at any sensitivity
+            await asyncio.sleep(0.25)
+        if h0 is None:
+            print("  sensitivity: compass N not found, keeping the default")
+            return
+        ratios = []
+        for raw in (300, 300, 150):
+            step = -raw if h0 > 0 else raw  # turn toward the middle of the compass so N stays on it
+            await self.call("look", dx=step, dy=0, duration=0.3)
+            await asyncio.sleep(0.35)
+            img, _ = await self.see("_cal")
+            h1 = compass_heading(img)
+            if h1 is None:
+                continue
+            deg = ((h1 - h0 + 180) % 360) - 180
+            if abs(deg) >= 2 and (deg > 0) == (step > 0):
+                ratios.append((abs(step) / abs(deg)) / COUNTS_PER_DEG)  # player's counts/deg vs reference
+            h0 = h1
+        if ratios:
+            self.sens = max(0.1, min(10.0, statistics.median(ratios)))
+            print(f"  sensitivity: {self.sens:.2f}x the reference ({COUNTS_PER_DEG * self.sens:.1f} counts per degree)")
+        else:
+            print("  sensitivity: couldn't measure, keeping the default")
 
     async def turn(self, dx):
         """Turn by any amount (look() is capped at 1500 counts per call)."""
@@ -280,11 +331,11 @@ class Bot:
         walk under them checking for a ready icon each step. Returns True once a ready icon is in view."""
         # the farming camera looks down at the floor; lamps hang from the ceiling, so tilt up while touring
         await self.return_home()
-        await self.call("look", dx=0, dy=-TOUR_TILT, duration=0.3)
+        await self.tilt(-TOUR_TILT, 0.3)
         try:
             found = await self._tour(legs, steps_per_leg)
         finally:
-            await self.call("look", dx=0, dy=TOUR_TILT, duration=0.3)
+            await self.tilt(TOUR_TILT, 0.3)
         if not found:
             await self.return_home()
         return found
@@ -586,8 +637,8 @@ class Bot:
         """Reset the camera's up/down tilt to the normal view: tilt all the way down (the game stops at the
         limit), then back up a fixed amount. Undoes any tilt left over from a stopped tour or safe trip."""
         for _ in range(2):
-            await self.call("look", dx=0, dy=1500, duration=0.3)
-        await self.call("look", dx=0, dy=-LEVEL_UP, duration=0.4)
+            await self.tilt(1500, 0.3)
+        await self.tilt(-LEVEL_UP, 0.4)
 
     async def visit_tables(self) -> bool:
         """Walk to every learned table spot (minimap) and look around there, so tables too far away for
@@ -694,7 +745,7 @@ class Bot:
         if await self.goto_safe_map():
             return True  # safe screen is open
         print("  nav: map route didn't reach the safe, falling back to searching")
-        await self.call("look", dx=0, dy=-SAFE_TILT, duration=0.3)
+        await self.tilt(-SAFE_TILT, 0.3)
         self.safe_tilted = True
         try:
             return await self._goto_safe(max_steps)
@@ -706,7 +757,7 @@ class Bot:
         only move the cursor, so the camera would stay tilted."""
         if getattr(self, "safe_tilted", False):
             self.safe_tilted = False
-            await self.call("look", dx=0, dy=SAFE_TILT, duration=0.3)
+            await self.tilt(SAFE_TILT, 0.3)
 
     async def _goto_safe(self, max_steps) -> bool:
         """Find the safe door, walk to it, press E until the safe screen opens."""
@@ -850,7 +901,7 @@ class Bot:
         print(f"  deposited ({n} clicks)")
         if getattr(self, "tilt_owed", False):
             self.tilt_owed = False
-            await self.call("look", dx=0, dy=SAFE_TILT, duration=0.3)
+            await self.tilt(SAFE_TILT, 0.3)
         return True
 
 
@@ -897,6 +948,7 @@ async def main(a):
                     print("bag:", await bot.check_bag())
                     return
 
+                await bot.calibrate_sensitivity()  # every player's mouse sensitivity is different
                 await bot.level_camera()  # a stopped run can leave the camera tilted
                 harvests = 0
                 since_check, last_free = 0, None  # bag reading state
