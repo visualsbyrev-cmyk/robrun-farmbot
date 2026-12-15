@@ -153,6 +153,8 @@ def icon_lime(bgr: np.ndarray) -> float:
 
 
 READY_LIME = 0.009
+READY_TPL_MIN = 0.80       # ...or the ready template matches at least this well
+READY_TPL_MARGIN = 0.05    # ...and clearly better than the growing (clock) template
 READY_MIN_SCORE = 0.75     # ready icons score >= 0.75; a yellow ceiling light matched at 0.73
 ICON_YMAX = 560           # search icons only above this y
 MENU_ROI = (700, 430, 1000, 560)  # x0, y0, x1, y1 around the GROW TABLE menu
@@ -162,17 +164,29 @@ def detect(img: np.ndarray) -> dict:
     # Match both icon templates, keep the best hit per spot, then let the check-mark colour decide
     # ready vs growing (the old rule threw away pale ready icons and then called them growing).
     top = img[:ICON_YMAX]  # icons float above tables: all 396 seen had their bottom edge at y<=294
-    hits = find(top, TPL["ready"], ICON_SCALES, ICON_THRESH) + find(top, TPL["growing"], ICON_SCALES, ICON_THRESH)
-    hits.sort(reverse=True)
+    hr = find(top, TPL["ready"], ICON_SCALES, ICON_THRESH)
+    hg = find(top, TPL["growing"], ICON_SCALES, ICON_THRESH)
+    hits = sorted(hr + hg, reverse=True)
     icons = []
     for h in hits:
         if all(abs(h[1] - k[1]) > k[3] // 2 or abs(h[2] - k[2]) > k[4] // 2 for k in icons):
             icons.append(h)
+
+    def best_at(hs, k):  # best score of one template's hits on this icon
+        cx, cy = k[1] + k[3] / 2, k[2] + k[4] / 2
+        return max((h[0] for h in hs if abs(h[1] + h[3] / 2 - cx) <= k[3] / 2
+                    and abs(h[2] + h[4] / 2 - cy) <= k[4] / 2), default=0.0)
+
     ready, growing = [], []
     for h in icons:
-        if h[0] < READY_MIN_SCORE and icon_lime(img[h[2]:h[2] + h[4], h[1]:h[1] + h[3]]) > READY_LIME:
+        lime = icon_lime(img[h[2]:h[2] + h[4], h[1]:h[1] + h[3]])
+        if h[0] < READY_MIN_SCORE and lime > READY_LIME:
             continue  # weak match with a yellow-green glow: a ceiling light by the doorway, not an icon
-        (ready if icon_lime(img[h[2]:h[2] + h[4], h[1]:h[1] + h[3]]) > READY_LIME else growing).append(h)
+        # Ready = green check. Under purple grow light the check can be so pale that the colour test
+        # misses it; the shape still matches the ready template clearly better than the clock one.
+        sr, sg = best_at(hr, h), best_at(hg, h)
+        is_ready = lime > READY_LIME or (sr >= READY_TPL_MIN and sr - sg >= READY_TPL_MARGIN)
+        (ready if is_ready else growing).append(h)
     mx0, my0, mx1, my1 = MENU_ROI  # the menu always sits at (764, 482): search just around it
     any_menu = [(s_, x + mx0, y + my0, w, h) for s_, x, y, w, h in
                 find(img[my0:my1, mx0:mx1], TPL["harvest_menu"], MENU_SCALES, TABLE_MENU_THRESH)]

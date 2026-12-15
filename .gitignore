@@ -11,3 +11,7 @@ learned.json.tmp
 settings.json
 build/
 installer/Output/
+schedule.json
+schedule.json.tmp
+tests/fixtures/frames/
+__pycache__/

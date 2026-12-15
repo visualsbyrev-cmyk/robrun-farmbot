@@ -133,6 +133,10 @@ def main():
         cells.append(("state", word, col, dot))
         if s:
             cells.append(("cell", "HARVESTS", str(s["harvests"]), INK))
+            S = s.get("schedule")
+            if S and st != "stopped" and S.get("next_s") is not None:
+                n = S["next_s"]
+                cells.append(("cell", "NEXT TABLE", "now" if n <= 0 else f"{n // 60}:{n % 60:02d}", GOOD if n <= 0 else INK))
             if s.get("safe_value") is not None:
                 cells.append(("cell", "SAFE", money(s["safe_value"]), GOLD))
             if st == "stopped":

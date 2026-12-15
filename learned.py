@@ -30,10 +30,19 @@ def _load():
 
 
 def _save():
+    """Atomic write. On Windows the replace fails while another process (the app) is reading the
+    file at that instant: retry briefly, and never crash the bot over it (next save catches up)."""
+    import time
     tmp = PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(_D, f, indent=1)
-    os.replace(tmp, PATH)
+    for i in range(20):
+        try:
+            os.replace(tmp, PATH)
+            return
+        except PermissionError:
+            time.sleep(0.05 * (i + 1))
+    print("  learned.json is busy, saving later")
 
 
 _load()

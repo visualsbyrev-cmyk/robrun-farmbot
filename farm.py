@@ -20,9 +20,11 @@ import hotkey
 import inventory
 import learned
 import minimap
+import schedule
 from farm_bot import TOKEN, WP_URL, compass_heading, decode, detect, find_lamps, fmt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SCHED_PATH = os.path.join(HERE, "schedule.json")  # harvest spots + grow times (user data, never shipped)
 BASE_W, BASE_H = 1430, 804  # detection frame size (16:9); see normalize()
 CENTER_X = 715          # crosshair x in the 1430x804 screenshot
 AIM_TOL = 45            # px: icon this close to center counts as "facing it"
@@ -53,6 +55,13 @@ class Bot:
         self.h_ref, self.yaw_ref = None, 0  # last known compass heading and the yaw it was read at
         self.trail = []  # recent minimap positions (for learning the route to the safe)
         self.last_pos = None
+        self.last_heading = None
+        self.pos_frame = -1      # frame number last_pos was read from
+        self.walked = False      # a W step since the last screenshot
+        self.walk_stuck = 0      # W steps in a row that didn't change the view
+        self.unsticks = 0
+        self._thumb = None       # small grey copy of the last frame's upper part (stuck detection)
+        self.cap = None  # capture.WindowCapture for the game window (set in main), else WindowPilot screenshots
 
     def _t(self, name, t0):
         self.times.setdefault(name, []).append((time.perf_counter() - t0) * 1000)
@@ -79,19 +88,41 @@ class Bot:
         return r, txt
 
     async def see(self, tag=""):
-        r, _ = await self.call("screenshot")
-        t0 = time.perf_counter()
-        img = self.normalize(decode(next(c.data for c in r.content if c.type == "image")))
-        self._t("decode", t0)
+        got = None
+        if self.cap is not None and not hotkey.paused.is_set():
+            t0 = time.perf_counter()
+            got = self.cap.grab_detection_frame((BASE_W, BASE_H))  # direct: ~120 ms vs ~180 via WindowPilot
+            self._t("capture", t0)
+        if got is not None:
+            img, self.fx = got
+            h, w = img.shape[:2]
+            cw, ch = self.cap.client_size()
+            if abs(cw / max(1, ch) - BASE_W / BASE_H) > 0.02:
+                raise SystemExit(f"Game window is {cw}x{ch} in screenshots, not 16:9. Set the game to a 16:9 "
+                                 "resolution, or recalibrate for this aspect ratio: see AGENTS.md.")
+        else:
+            r, _ = await self.call("screenshot")
+            t0 = time.perf_counter()
+            img = self.normalize(decode(next(c.data for c in r.content if c.type == "image")))
+            self._t("decode", t0)
         t0 = time.perf_counter()
         d = detect(img)
         self._t("detect", t0)
+        # stuck detection: did the last W step change the scene? (upper part only: the character's own
+        # walking animation fills the lower middle of the screen)
+        thumb = cv2.resize(cv2.cvtColor(img[90:430], cv2.COLOR_BGR2GRAY), (96, 34), interpolation=cv2.INTER_AREA)
+        if self.walked and self._thumb is not None:
+            change = float(cv2.absdiff(thumb, self._thumb).mean())
+            self.walk_stuck = self.walk_stuck + 1 if change < 3.0 else 0  # measured: stuck 0.5-1.4, walking 13-41
+        self.walked = False
+        self._thumb = thumb
         self.n += 1
         t0 = time.perf_counter()
         cv2.imwrite(os.path.join(self.log_dir, f"{self.n:05d}{tag}.jpg"), img)
         self._t("save_frame", t0)
         t0 = time.perf_counter()
         p = self.position_quick(img)
+        self.pos_frame = self.n if p is not None else self.pos_frame  # which frame last_pos is from
         if p is not None:
             self.trail.append(p)
             del self.trail[:-40]
@@ -133,16 +164,17 @@ class Bot:
         rx, ry = round(dx * self.sens), round(dy * self.sens)
         while rx or ry:
             sx, sy = max(-1500, min(1500, rx)), max(-1500, min(1500, ry))
-            d = duration if duration is not None else max(0.15, max(abs(sx), abs(sy)) / 2000)
+            d = duration if duration is not None else 0.0  # instant: measured exact, settled at once
             await self.call("look", dx=sx, dy=sy, duration=d)
             rx, ry = rx - sx, ry - sy
 
     async def look(self, dx):
         dx = int(max(-1500, min(1500, dx)))
         await self._send_look(dx, 0)
+        self.walk_stuck, self._thumb = 0, None  # a turn changes the view: stuck counting starts over
         self.yaw += dx  # camera heading in reference counts (only look() turns the camera)
 
-    async def tilt(self, dy, duration=0.3):
+    async def tilt(self, dy, duration=0.0):
         """Camera up (negative) / down (positive), in reference counts."""
         await self._send_look(0, dy, duration)
 
@@ -190,8 +222,25 @@ class Bot:
             await self.look(step)
             dx -= step
 
-    async def walk(self, secs=WALK_STEP):
+    async def walk(self, secs=WALK_STEP, stuck_check=False):
+        """W for `secs`. stuck_check=True (explore/tour: routines with no blocked-handling of their own):
+        3 full steps in a row that don't change the view -> unstick() first. walk_to/goto/the safe trip
+        have their own detours, so they leave it off (both reacting would undo each other)."""
+        if stuck_check and self.walk_stuck >= 3:
+            await self.unstick()
         await self.call("hold_key", keys="w", seconds=secs)
+        self.walked = stuck_check and secs >= WALK_STEP * 0.9  # short steps barely move the view
+
+    async def unstick(self):
+        """Walking hasn't changed the view for 3 steps: we're pushing into something. Back off, sidestep
+        (alternating sides each time) and turn a little, then carry on with whatever we were doing."""
+        self.unsticks += 1
+        side = "a" if self.unsticks % 2 else "d"
+        print(f"  stuck (view unchanged for 3 steps): backing up and stepping {'left' if side == 'a' else 'right'}")
+        await self.call("hold_key", keys="s", seconds=0.5)
+        await self.call("hold_key", keys=side, seconds=0.7 + 0.2 * (self.unsticks % 3))
+        await self.turn(int((30 if side == "d" else -30) * COUNTS_PER_DEG))
+        self.walk_stuck = 0
 
     async def goto(self, kind: str, max_steps=40, pick="nearest") -> bool:
         """Turn toward the nearest `kind` icon ('ready' or 'growing') and walk until its table menu shows."""
@@ -208,7 +257,7 @@ class Bot:
         hidden = 0             # times turning toward the icon hid it behind something
         aim_streak = 0         # turns in a row without walking
         for step in range(max_steps):
-            await asyncio.sleep(0.25)
+            await asyncio.sleep(0.08)  # after a turn the picture is already settled; after a step, let it stop
             _, d = await self.see(f"_goto_{kind}")
             icons = d[kind]
             if kind == "ready" and d["harvest_menu"] and pick == "nearest":
@@ -331,11 +380,11 @@ class Bot:
         walk under them checking for a ready icon each step. Returns True once a ready icon is in view."""
         # the farming camera looks down at the floor; lamps hang from the ceiling, so tilt up while touring
         await self.return_home()
-        await self.tilt(-TOUR_TILT, 0.3)
+        await self.tilt(-TOUR_TILT)
         try:
             found = await self._tour(legs, steps_per_leg)
         finally:
-            await self.tilt(TOUR_TILT, 0.3)
+            await self.tilt(TOUR_TILT)
         if not found:
             await self.return_home()
         return found
@@ -356,7 +405,7 @@ class Bot:
                     if best is None or w < best[0]:
                         best = (w, yaw)
                 await self.look(full // TOUR_TURNS)
-                await asyncio.sleep(0.15)
+                await asyncio.sleep(0.03)
             if best is None:
                 print("  tour: every direction toured")
                 return False
@@ -387,8 +436,31 @@ class Bot:
                         await self.look(int(off * TOUR_PX_COUNTS))
                     if w > 220 and y < 40:
                         break  # right under these lamps
-                await self.walk(WALK_STEP)
+                await self.walk(WALK_STEP, stuck_check=True)
             visited.append(self.yaw)
+        return False
+
+    async def explore(self, directions=6, steps=4) -> bool:
+        """New base, nothing learned and the lamp tour found nothing (e.g. grow lamps of another colour):
+        walk a few steps out in `directions` compass directions from here, looking all the way round after
+        each, and come back. True as soon as a ready icon is in view."""
+        img, d, h, start = await self.locate()
+        if h is None:
+            print("  explore: can't tell which way we face (no compass/minimap)")
+            return await self.scan_around()
+        for k in range(directions):
+            bearing = (k * 360 / directions + 180) % 360 - 180
+            print(f"  explore {k + 1}/{directions}: heading {bearing:+.0f} deg")
+            await self.face(bearing)
+            for _ in range(steps):
+                _, d = await self.see("_explore")
+                if d["ready"] or d["harvest_menu"]:
+                    return True
+                await self.walk(WALK_STEP, stuck_check=True)
+            if await self.scan_around():
+                return True
+            if start is not None:
+                await self.walk_to(start, tol=1.2, max_steps=12)
         return False
 
     async def patrol_qwen(self, max_tables=5, steps_per_table=8) -> bool:
@@ -414,7 +486,7 @@ class Bot:
                     target = max(cand, key=lambda b: b[2] * b[3])
                     break
                 await self.look(SCAN_STEP)
-                await asyncio.sleep(0.3)
+                await asyncio.sleep(0.03)
             if not target:
                 print("  patrol: no unchecked table found")
                 return False
@@ -426,7 +498,7 @@ class Bot:
                     await self.look(int(max(-600, min(600, off * COUNTS_PER_PX))))
                 else:
                     await self.walk(WALK_STEP)
-                await asyncio.sleep(0.25)
+                await asyncio.sleep(0.1)
                 img, d = await self.see("_patrol_walk")
                 if d["ready"]:
                     print("  patrol: ready icon came into view")
@@ -535,6 +607,7 @@ class Bot:
     def position_quick(self, img):
         """Minimap position from one frame without turning (None if the heading is unknown)."""
         h = self.heading_now(img)
+        self.last_heading = h
         return None if h is None else minimap.position(img, h)
 
     def heading_now(self, img):
@@ -637,8 +710,8 @@ class Bot:
         """Reset the camera's up/down tilt to the normal view: tilt all the way down (the game stops at the
         limit), then back up a fixed amount. Undoes any tilt left over from a stopped tour or safe trip."""
         for _ in range(2):
-            await self.tilt(1500, 0.3)
-        await self.tilt(-LEVEL_UP, 0.4)
+            await self.tilt(1500)
+        await self.tilt(-LEVEL_UP)
 
     async def visit_tables(self) -> bool:
         """Walk to every learned table spot (minimap) and look around there, so tables too far away for
@@ -665,6 +738,43 @@ class Bot:
             p = p2 or nxt
         return False
 
+    async def visit_table(self, sched, tid) -> str:
+        """Walk to a scheduled harvest spot (minimap) and face its table the way we did when we harvested it.
+          'menu'      this table's Harvest is active in front of us (harvest it as this spot)
+          'icon'      not here, but a ready icon is in view (walk to it; may be another table)
+          'not_ready' we're at the table and its Harvest is greyed (still growing)
+          'unknown'   couldn't check (blocked on the way, table not in view): says nothing about growth"""
+        pos, hd = sched.table_pos(tid), sched.table_heading(tid)
+        arrived = await self.walk_to(pos, tol=0.8, max_steps=20)
+        if hd is not None:
+            await self.face(hd)
+        saw_icon = False
+        for deg in (0, -20, 40, -20):  # straight ahead, then a little either side
+            if deg:
+                await self.turn(int(deg * COUNTS_PER_DEG))
+            _, d = await self.see("_visit")
+            if d["harvest_menu"]:
+                return "menu"
+            if d["table_menu"]:  # standing at a table and its Harvest is greyed: still growing
+                return "not_ready" if arrived else "unknown"
+            saw_icon = saw_icon or bool(d["ready"])
+        return "icon" if saw_icon else "unknown"
+
+    async def watch(self, seconds, sched=None) -> bool:
+        """Wait up to `seconds` without input, taking a screenshot every ~10 s. True as soon as something
+        ready shows up; False when the time is up or a scheduled table falls due."""
+        t_end = time.time() + seconds
+        while time.time() < t_end:
+            await asyncio.sleep(min(10.0, max(0.0, t_end - time.time())))
+            if time.time() >= t_end:
+                break
+            _, d = await self.see("_watch")
+            if d["ready"] or d["harvest_menu"]:
+                return True
+            if sched is not None and sched.due_tables(time.time(), slack_s=30):
+                return False
+        return False
+
     async def scan_around(self) -> bool:
         """Turn a full circle in steps; True as soon as a ready icon is in view."""
         _, d = await self.see("_scan")
@@ -672,7 +782,7 @@ class Bot:
             return True
         for _ in range(-(-FULL_TURN // SCAN_STEP)):
             await self.look(SCAN_STEP)
-            await asyncio.sleep(0.3)
+            await asyncio.sleep(0.03)
             _, d = await self.see("_scan")
             if d["ready"]:
                 return True
@@ -745,7 +855,7 @@ class Bot:
         if await self.goto_safe_map():
             return True  # safe screen is open
         print("  nav: map route didn't reach the safe, falling back to searching")
-        await self.tilt(-SAFE_TILT, 0.3)
+        await self.tilt(-SAFE_TILT)
         self.safe_tilted = True
         try:
             return await self._goto_safe(max_steps)
@@ -757,7 +867,7 @@ class Bot:
         only move the cursor, so the camera would stay tilted."""
         if getattr(self, "safe_tilted", False):
             self.safe_tilted = False
-            await self.tilt(SAFE_TILT, 0.3)
+            await self.tilt(SAFE_TILT)
 
     async def _goto_safe(self, max_steps) -> bool:
         """Find the safe door, walk to it, press E until the safe screen opens."""
@@ -773,7 +883,7 @@ class Bot:
         lamp_seen, lamp_w = None, 0  # yaw of the nearest grow lamps seen while searching
         bp_yaw, bp_lost = None, 0     # yaw where the blueprint poster was last seen
         for step in range(max_steps):
-            await asyncio.sleep(0.25)
+            await asyncio.sleep(0.1)
             img, _ = await self.see("_goto_safe")
             if inventory.safe_open(img):
                 if self.safe_tilted:  # can't untilt with the safe UI open: do it after the deposit
@@ -901,7 +1011,7 @@ class Bot:
         print(f"  deposited ({n} clicks)")
         if getattr(self, "tilt_owed", False):
             self.tilt_owed = False
-            await self.tilt(SAFE_TILT, 0.3)
+            await self.tilt(SAFE_TILT)
         return True
 
 
@@ -928,6 +1038,24 @@ async def main(a):
                 print(txt[:120], "\nscreens saved to", log_dir)
                 if "(ROB RUN.exe)" not in txt:
                     raise SystemExit("selected the wrong window, stopping before any input")
+                import re as _re
+                m = _re.search(r"hwnd (\d+)", txt)
+                if m and not a.no_direct_capture:
+                    try:
+                        import capture
+                        bot.cap = capture.WindowCapture(int(m[1]))
+                        # must see the same size as WindowPilot ("client WxH"); on a scaled display without
+                        # DPI awareness it would get a cropped, wrongly scaled frame with no error
+                        cm = _re.search(r"client (\d+)x(\d+)", txt)
+                        if cm and bot.cap.client_size() != (int(cm[1]), int(cm[2])):
+                            print(f"  direct capture sees {bot.cap.client_size()}, WindowPilot {cm[1]}x{cm[2]}: not using it")
+                            bot.cap = None
+                        elif bot.cap.grab() is None:
+                            bot.cap = None
+                    except Exception as e:
+                        print("  direct capture unavailable:", e)
+                        bot.cap = None
+                print("  screenshots:", "direct" if bot.cap else "via WindowPilot")
 
                 if a.goto:
                     ok = await bot.goto(a.goto, pick=a.pick)
@@ -950,20 +1078,33 @@ async def main(a):
 
                 await bot.calibrate_sensitivity()  # every player's mouse sensitivity is different
                 await bot.level_camera()  # a stopped run can leave the camera tilted
+                sched = schedule.Schedule.load(SCHED_PATH, prior_grow_s=35 * 60)
+                print(f"  schedule: {len(sched.tables)} known harvest spots, grow time ~{sched.grow_time() / 60:.0f} min")
                 harvests = 0
                 since_check, last_free = 0, None  # bag reading state
                 carrying = True  # may have weed in the bag (unknown at start)
                 goto_fails = 0
-                last_tour = 0.0  # tours are slow; plants take ~43 min, so tour at most every --tour-every s
+                last_tour = 0.0  # discovery rounds at most every --tour-every s
+                last_scan = 0.0  # last full look-around
+                target = None    # schedule spot we walked to (passed to register_harvest)
                 while harvests < a.max_harvests:
                     _, d = await bot.see("_check")
+                    now = time.time()
                     print(f"[{time.strftime('%H:%M:%S')}] {fmt(d)}")
                     if d["harvest_menu"]:  # active (white) Harvest only shows on a ready table
-                        learned.add_table(bot.last_pos)  # this base's table spots -> grow room + home
+                        fresh = bot.pos_frame == bot.n  # position read from this very frame?
+                        pos, hd = (bot.last_pos, bot.last_heading) if fresh else (None, None)
+                        if pos is not None:
+                            learned.add_table(pos)  # this base's table spots -> grow room + home
                         await bot.press_e()
                         harvests += 1
                         carrying = True
-                        print(f"  >>> harvest {harvests}/{a.max_harvests}")
+                        tid = sched.register_harvest(pos, hd, now, table_id=target) if pos is not None else None
+                        target = None
+                        last_scan = 0.0  # neighbouring tables are often ready too: always look around after
+                        sched.save(SCHED_PATH)
+                        print(f"  >>> harvest {harvests}/{a.max_harvests}"
+                              + (f" (spot {tid}; due again in ~{sched.grow_time(tid) / 60:.0f} min)" if tid else ""))
                         await bot.wait_harvest(a.harvest_wait, early_exit=a.fast_harvest)
                         since_check += 1
                         # Bag check every --bag-every harvests, or earlier if the bag could be close to full
@@ -985,23 +1126,54 @@ async def main(a):
                         continue
                     if d["ready"]:
                         print("  walking to a ready table")
+                        target = None  # goto picks the nearest ready icon: may not be the planned spot
                         if await bot.goto("ready"):
                             goto_fails = 0
                         else:
                             # usually blocked by a table and wandered off: go back into the room and try
                             # again from there; only wait after several failures in a row
                             goto_fails += 1
+                            target = None
                             await bot.return_home()
                             if goto_fails >= 3:
                                 print(f"  couldn't reach the ready table {goto_fails}x, waiting {a.idle_wait}s")
                                 goto_fails = 0
-                                await asyncio.sleep(a.idle_wait)
+                                await bot.watch(a.idle_wait, sched)
                         continue
-                    # nothing ready in view: look around once, else wait for plants to grow
-                    print("  nothing ready in view, scanning")
-                    await bot.return_home()  # scan from inside the grow room, not the stairs/doorway
-                    found = await bot.scan_around()
-                    if not found and not a.no_patrol and time.time() - last_tour >= a.tour_every:
+                    # Scheduled spots: each one is where (and which way) a table was harvested before; it is
+                    # due again one grow time later. Go there right when it's due instead of waiting/touring.
+                    due = sched.due_tables(now, slack_s=30)
+                    if due:
+                        here = bot.last_pos or learned.home()
+                        tid = sched.plan_route(here, due)[0] if here is not None else due[0]
+                        late = now - (sched.due_time(tid) or now)
+                        print(f"  spot {tid} is due{f' ({late:.0f} s ago)' if late > 5 else ''}: going there")
+                        res = await bot.visit_table(sched, tid)
+                        target = tid if res == "menu" else None  # only book it here if ITS Harvest is lit
+                        if res in ("not_ready", "unknown"):
+                            if res == "not_ready":
+                                sched.mark_not_ready(tid, time.time())
+                            else:
+                                sched.postpone(tid, time.time())
+                            if sched.resolve(tid) is None:
+                                print(f"  spot {tid} never turns ready any more: forgot it (harvested from elsewhere)")
+                            else:
+                                what = "not ready yet" if res == "not_ready" else "couldn't check it"
+                                print(f"  spot {tid} {what}: retry in ~{max(0, sched.due_time(tid) - time.time()):.0f} s")
+                            sched.save(SCHED_PATH)
+                        continue
+                    target = None
+                    wait = sched.seconds_until_next(now)  # None until something has been harvested
+                    found = False
+                    if now - last_scan > 45:  # look around (cheap now that turns are instant)
+                        print("  nothing ready in view, scanning")
+                        await bot.return_home()  # scan from inside the grow room, not the stairs/doorway
+                        found = await bot.scan_around()
+                        last_scan = time.time()
+                        if found:
+                            continue
+                    # discovery round: finds tables the schedule doesn't know yet (and anything it missed)
+                    if not a.no_patrol and time.time() - last_tour >= a.tour_every and (wait is None or wait > 90):
                         last_tour = time.time()
                         if learned.table_spots():
                             print("  no ready icon in range: visiting every table")
@@ -1009,26 +1181,35 @@ async def main(a):
                         else:  # new base, table spots not learned yet
                             print("  no ready icon in range: touring the tables")
                             found = await bot.tour()
-                    banked_now = False
-                    if not found and carrying and not a.no_idle_bank:
-                        # downtime: nothing to harvest, so empty the bag into the safe now
+                            if not found:  # the lamp tour needs our lamp colour; walk around instead
+                                print("  tour found nothing: exploring on foot")
+                                found = await bot.explore()
+                        if found:
+                            continue
+                    # downtime: nothing to harvest for a while, so empty the bag into the safe now
+                    wait = sched.seconds_until_next(time.time())  # the scan/round above took a while
+                    if carrying and not a.no_idle_bank and (wait is None or wait > 100):
                         bag = await bot.check_bag()
                         print(f"  downtime bag: {bag}")
                         if bag and bag["weed"]:
                             print("  downtime: depositing into the safe")
                             if await bot.bank():
-                                banked_now = True
                                 carrying, last_free, since_check = False, None, 0
-                            else:
-                                print("  couldn't reach the safe during downtime; will retry next idle")
+                                last_scan = 0.0  # look around again once back
+                                continue
+                            print("  couldn't reach the safe during downtime; will retry next idle")
                         elif bag:
                             carrying = False
-                    if not found:
-                        await bot.return_home()
-                        if banked_now and await bot.scan_around():
-                            continue  # something got ready (or was missed) while we were at the safe
-                        print(f"  nothing ready anywhere, waiting {a.idle_wait}s")
-                        await asyncio.sleep(a.idle_wait)
+                    await bot.return_home()
+                    wait = sched.seconds_until_next(time.time())
+                    nap = a.idle_wait if wait is None else min(a.idle_wait, wait)
+                    if not a.no_patrol:
+                        nap = min(nap, max(20.0, a.tour_every - (time.time() - last_tour)))
+                    if nap > 3:
+                        nxt = "" if wait is None else f"; next spot due in {wait / 60:.1f} min"
+                        print(f"  nothing ready anywhere{nxt}: waiting {nap:.0f} s (watching the screen)")
+                        if await bot.watch(nap, sched):
+                            last_scan = 0.0
 
 
 if __name__ == "__main__":
@@ -1048,6 +1229,7 @@ if __name__ == "__main__":
     ap.add_argument("--no-idle-bank", action="store_true", help="don't deposit into the safe during downtime")
     ap.add_argument("--no-patrol", action="store_true", help="don't walk between tables when no ready icon is in range")
     ap.add_argument("--patrol", action="store_true", help="test: run one patrol (walks!) and stop")
+    ap.add_argument("--no-direct-capture", action="store_true", help="take screenshots through WindowPilot only")
     try:
         asyncio.run(main(ap.parse_args()))
     except KeyboardInterrupt:

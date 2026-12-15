@@ -170,7 +170,7 @@ ol.steps b{font-weight:700}
 .chk input{width:16px;height:16px;margin:2px 0 0;accent-color:var(--lime);flex:none}
 .chk .l{font-weight:600}
 .chk .h{display:block;color:var(--mut);font-size:12px}
-.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.facts{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:10px}
 .facts .tile b{font-size:20px}
 .facts .tile.yes b{color:var(--good)}
 .page .wide{grid-column:1/-1}
@@ -286,6 +286,8 @@ ol.steps b{font-weight:700}
         <div class="tile" id="fT"><span class="cap">Tables</span><b>0</b></div>
         <div class="tile" id="fS"><span class="cap">Safe</span><b>–</b></div>
         <div class="tile" id="fM"><span class="cap">Map</span><b>–</b></div>
+        <div class="tile" id="fP"><span class="cap">Timed spots</span><b>0</b></div>
+        <div class="tile" id="fG"><span class="cap">Grow time</span><b>–</b></div>
       </div>
     </div>
     <div class="plate">
@@ -405,7 +407,11 @@ function render(s) {
   else if (st === "paused") doing = "Paused. Press Resume to carry on.";
   else doing = s.feed[0] ? s.feed[0].text : "Getting going…";
   $("doing").textContent = doing;
-  $("lastH").textContent = s.last_harvest ? `Last harvest at ${s.last_harvest}` : " ";
+  const S = s.schedule, bits = [];
+  if (s.last_harvest) bits.push(`Last harvest at ${s.last_harvest}`);
+  if (S && running) bits.push(S.next_s === 0 ? "a table is due now" : S.next_s != null ? `next table due in ${fmtTime(S.next_s)}` : "");
+  if (s.per_hour != null) bits.push(`${s.per_hour} harvests/hour`);
+  $("lastH").textContent = bits.filter(Boolean).join(" · ") || " ";
   $("err").textContent = s.error || ""; $("err").classList.toggle("show", !!s.error);
 
   const pop = (key, tile, v) => { if (last[key] !== undefined && v > last[key]) { $(tile).classList.remove("pop"); void $(tile).offsetWidth; $(tile).classList.add("pop"); } last[key] = v; };
@@ -439,6 +445,8 @@ function render(s) {
   $("fT").querySelector("b").textContent = L.tables;
   $("fS").querySelector("b").textContent = L.safe ? "Found" : "Not yet"; $("fS").classList.toggle("yes", L.safe);
   $("fM").querySelector("b").textContent = L.map ? "Learned" : "Not yet"; $("fM").classList.toggle("yes", L.map);
+  $("fG").querySelector("b").textContent = s.schedule ? `${s.schedule.grow_min} min` : "–";
+  $("fP").querySelector("b").textContent = s.schedule ? s.schedule.spots : 0;
 
   if (!saved) { saved = s.settings; buildSettings(saved); }
 

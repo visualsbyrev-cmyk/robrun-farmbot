@@ -254,12 +254,31 @@ def status():
         "last_harvest": last_h[-1] if last_h else None,
         "doing": doing[:140], "feed": feed[-30:][::-1],
         "safe_value": safe_value(),
+        "schedule": schedule_info(),
+        "per_hour": round(harvests / (time.time() - BOT.started) * 3600, 1)
+        if running and BOT.started and time.time() - BOT.started > 900 else None,
         "safe_seen": time.strftime("%H:%M", time.localtime(os.path.getmtime(safe_frames[-1]))) if safe_frames else None,
         "learned": lrn,
         "settings": load_settings(), "defaults": DEFAULTS,
         "update": {k: UPDATE[k] for k in ("current", "latest", "available", "notes", "page", "state",
                                           "error", "installed")},
     }
+
+
+def schedule_info():
+    """What the bot's timetable knows (schedule.json): spots, grow time, when the next one is due."""
+    try:
+        import schedule
+        sc = schedule.Schedule.load(os.path.join(HERE, "schedule.json"), prior_grow_s=35 * 60)  # as the bot
+        if not sc.tables:
+            return None
+        now = time.time()
+        nxt = sc.seconds_until_next(now)
+        return {"spots": len(sc.tables), "grow_min": round(sc.grow_time() / 60),
+                "next_s": None if nxt is None else int(nxt),
+                "due_now": len(sc.due_tables(now, slack_s=0))}
+    except Exception:
+        return None
 
 
 def latest_frame():
