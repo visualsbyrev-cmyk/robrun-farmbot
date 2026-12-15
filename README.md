@@ -90,18 +90,32 @@ trip there). Until then it finds the safe and far tables by sight, which is slow
 
 ## What makes it good
 
-- **Reads every table state right.** Ready vs growing is decided by the check-mark colour, tuned on
-  ~400 icons. Under the purple grow lights the check is pale, and a naive filter misses it. On a
-  labelled test set it found 12/12 ready icons with 0 false alarms, same as Claude Haiku and Opus
-  reading the screenshots, but 7-8x faster (~0.2 s a frame, no tokens).
-- **Checks every table, even far ones.** Icons only draw near a table, so when nothing ready is in
-  view it walks to every table spot it has learned and looks around there (before that, it tours the
-  room by the purple grow lamps).
-- **Fast harvests.** It moves on as soon as the table's Harvest option greys out (~7-8 s), not after a
-  fixed 12 s.
-- **Locks on.** With several ready tables in view it tracks one icon across turns instead of
-  flip-flopping, and it learns its own turn speed so it doesn't overshoot.
+- **Harvests on a timetable.** It remembers every spot it harvested from (minimap position + which way
+  it faced) and learns how long your tables take to regrow (about 31 min with UV lamps). When a table
+  is due it walks straight there, instead of waiting a fixed time and touring the room. Tables get
+  harvested within about a minute of being ready. Duplicate or stale spots are forgotten by themselves.
+- **Reads every table state right.** Ready vs growing by the green check's colour and, when the check
+  is pale under purple grow light, by its shape (ready vs clock icon). A 259-screenshot regression
+  set plus a hand-labelled set (12/12 ready icons, 0 false alarms) keep it honest.
+- **Quick.** Camera turns are sent instantly (measured: exact, picture settled on the next frame) and
+  screenshots are taken in-process (~120 ms instead of ~180 ms), so a look-around step takes ~0.5 s.
+- **Works at any mouse sensitivity.** It measures yours with the compass when you press Start.
+- **Checks every table, even far ones.** Icons only draw near a table, so it also walks round the
+  table spots it has learned; on a brand-new base it tours by the grow lamps or explores on foot.
+- **Gets unstuck.** If walking doesn't change the view it backs off, sidesteps and turns; it walks
+  back into the grow room if it wanders out.
+- **Fast harvests.** It moves on as soon as the table's Harvest option greys out (~7 s).
 - **Banks during downtime** and never presses E with the safe open (E there is Take All).
+
+### For developers
+
+- `python -m unittest discover -s tests -v`: timetable unit tests, plus vision regression tests that use
+  screenshots in `tests/fixtures/frames/` (local only; build them from your own `runs\` with
+  `python -m tests.vision_fixtures --build`; without them those tests skip).
+- `python -m sim.grow_room_sim`: simulated grow room comparing the timetable with the old fixed-wait
+  behaviour (harvest rate, ready-to-harvest wait).
+- `tools/harvest_rate.py [since HH:MM] [until HH:MM]`: real harvests/hour from the saved frames.
+- `tools/exp.py look|look2|harvest`: live experiments (turn speed, turning during a harvest).
 
 ## Manual setup (if you'd rather not use install.bat)
 
@@ -160,6 +174,9 @@ Every run saves its frames to `runs\<time>\` and writes `timing.txt` there, whic
 | `app.py` / `ui/` / `Open App.bat` | The app (same look as Rob Run Overlay): start/pause/stop, settings, live view, safe value |
 | `overlay.py` | The in-game strip (click-through, never takes focus; not in the bot's screenshots) |
 | `ocr.ps1` | Reads the safe's $ value with Windows' built-in OCR |
+| `schedule.py` | The harvest timetable: spots, regrow time, due times, route order (`schedule.json` = your data) |
+| `capture.py` | Fast in-process screenshots of the game window |
+| `tests/`, `sim/`, `tools/` | Tests, grow-room simulator, live experiments and measurements |
 | `install.bat` / `start.bat` / `run.py` | One-click setup, console start, and the launcher that starts the WindowPilot engine |
 | `farm.py` | The bot: main loop, walking (`goto`), table tour, bag check, safe trip (minimap route), deposit |
 | `minimap.py` / `learned.py` | Position on your base from the HUD minimap; what the bot has learned about your base |
