@@ -20,6 +20,9 @@ USE
 While the game is in front, a small strip on it shows what the bot is doing.
 Turn it off or move it in the app's Settings.
 
+Show it your safe once: stop the bot, stand in front of your safe (LARGE SAFE prompt showing),
+then in the app: Base > Teach my safe.
+
 The first few harvests are slower while it learns where your tables and safe are.
 Moved base? In the app: Base > Forget my base.
 

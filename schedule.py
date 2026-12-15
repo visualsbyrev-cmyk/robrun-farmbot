@@ -133,7 +133,7 @@ class Schedule:
                  flip_radius: float = 0.5, merge_radius: float = 0.6, percentile: float = 0.15,
                  probe_frac: float = 0.02, lb_margin_s: float = 30.0, retry_base_s: float = 60.0,
                  retry_growth: float = 1.6, retry_max_s: float = 600.0, history: int = 15,
-                 dup_window_s: float = 25.0):
+                 dup_window_s: float = 25.0, adopt_radius: float = 3.0):
         self.prior_grow_s = prior_grow_s
         self.min_grow_s = min_grow_s
         self.max_grow_s = max_grow_s
@@ -149,6 +149,7 @@ class Schedule:
         self.retry_max_s = retry_max_s
         self.history = history
         self.dup_window_s = dup_window_s
+        self.adopt_radius = adopt_radius
         self.tables: Dict[int, Table] = {}
         self.aliases: Dict[int, int] = {}       # merged-away id -> surviving id
         self._next_id = 1
@@ -237,11 +238,28 @@ class Schedule:
         if tid is not None and self.tables[tid].last_harvest is not None \
                 and 0 <= t - self.tables[tid].last_harvest < self.min_grow_s:
             tid = None
+        adopted = False
+        if tid is None:
+            # The same table is often reached from a new spot. If a known spot nearby is due (or overdue)
+            # right now, this harvest is almost certainly that table: the spot moves here (future visits
+            # use this pose) and keeps its history, instead of a new spot plus a stale one.
+            def across_aisle(tb):  # nearly the same spot but facing away: the table on the other side
+                return (_dist(pos, tb.pos) < 1.5 and heading_deg is not None and tb.heading is not None
+                        and _angdiff(heading_deg, tb.heading) > 90)
+            cands = [tb for tb in self.tables.values()
+                     if _dist(pos, tb.pos) <= self.adopt_radius and not across_aisle(tb)
+                     and (d := self.due_time(tb.id)) is not None and d <= t + 60
+                     and tb.last_harvest is not None and t - tb.last_harvest >= self.min_grow_s]
+            if cands:
+                tid = min(cands, key=lambda tb: _dist(pos, tb.pos)).id
+                adopted = True
         if tid is None:
             tid = self._next_id
             self._next_id += 1
             self.tables[tid] = Table(tid)
         tb = self.tables[tid]
+        if adopted:
+            tb.positions, tb.headings = [], []
         tb.positions.append([round(pos[0], 2), round(pos[1], 2)])
         if heading_deg is not None:
             tb.headings.append(round(heading_deg % 360.0, 1))
@@ -323,7 +341,8 @@ class Schedule:
         if tid is None:
             return
         tb = self.tables[tid]
-        tb.retry_after = max(tb.retry_after or 0.0, t + seconds)
+        back = min(self.retry_max_s, seconds * self.retry_growth ** min(tb.not_ready_streak, 8))
+        tb.retry_after = max(tb.retry_after or 0.0, t + back)  # longer each time it can't be checked
         tb.not_ready_streak += 1
         if tb.not_ready_streak >= 4 and tb.last_harvest is not None \
                 and t - tb.last_harvest > 2.0 * self._interval_estimate():

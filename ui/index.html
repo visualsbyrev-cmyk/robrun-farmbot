@@ -291,6 +291,11 @@ ol.steps b{font-weight:700}
       </div>
     </div>
     <div class="plate">
+      <span class="sect">Your safe</span>
+      <p class="sub" style="margin:4px 0 12px">Show the bot your safe once and it walks straight there to deposit. Stop the bot, stand right in front of your safe so its <b>LARGE SAFE</b> prompt shows, then press Teach.</p>
+      <div class="btnrow"><button type="button" class="lime" id="bTeach">Teach my safe</button><span class="sub" id="teachNote"></span></div>
+    </div>
+    <div class="plate">
       <span class="sect">Moved base?</span>
       <p class="sub" style="margin:4px 0 12px">Forget the old one and the bot learns the new one from its next harvests and safe trip.</p>
       <button type="button" class="warn" id="bForget">Forget my base</button>
@@ -495,6 +500,10 @@ $("updGo").onclick = async () => {
 };
 $("bCheck").onclick = async () => { $("verNote").textContent = "Checking…"; const r = await api("/api/check_update", {}); toast(r.msg, !r.ok); };
 $("bReset").onclick = async () => { const r = await api("/api/reset_settings", {}); saved = r.settings; buildSettings(saved); markDirty(); toast("Back to defaults"); };
+$("bTeach").onclick = async () => {
+  $("teachNote").textContent = "Looking…";
+  const r = await api("/api/teach_safe", {}); $("teachNote").textContent = r.msg; toast(r.ok ? "Safe saved" : r.msg, !r.ok);
+};
 $("bForget").onclick = async () => {
   if (!await ask("Forget your base?", "The bot forgets where your <b>tables</b> and <b>safe</b> are and learns them again from its next harvests.", "Forget it")) return;
   const r = await api("/api/forget_base", {}); toast(r.ok ? "Base forgotten" : r.msg, !r.ok);

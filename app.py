@@ -281,6 +281,50 @@ def schedule_info():
         return None
 
 
+def teach_safe():
+    """The player stands at their safe with the LARGE SAFE prompt showing: record that spot and facing
+    (minimap + compass) as the safe, so the bot never has to search for it by sight. Screenshot only."""
+    import importlib
+    import math
+    import capture
+    import inventory
+    import learned
+    import minimap
+    import win32gui
+    from farm_bot import compass_heading
+    importlib.reload(learned)
+    hwnd = win32gui.FindWindow(None, "ROB RUN")
+    if not hwnd:
+        return False, "ROB RUN isn't open."
+    got = capture.WindowCapture(hwnd).grab_detection_frame()
+    if got is None:
+        return False, "Couldn't take a screenshot of the game (is it minimized?)."
+    img = got[0]
+    if not (inventory.safe_prompt(img) or inventory.safe_open(img)):
+        return False, "Stand right in front of your safe so its LARGE SAFE prompt shows, then press Teach again."
+    h = compass_heading(img)
+    if h is None:  # no N on the compass: use the minimap outline (needs the map rotation learned)
+        o = minimap.outline(img)
+        if o is None or learned.angle_sum() is None:
+            return False, ("Can't tell which way you're facing. Start the bot once so it learns your map, "
+                           "or turn a little so the N shows on the compass while the prompt still shows.")
+        home = learned.home()
+        cands = []
+        for near in (0, 180):
+            hh = minimap.heading_from_outline(o[2], near)
+            q = None if hh is None else minimap.position(img, hh)
+            if q is not None:
+                cands.append((math.hypot(q[0] - home[0], q[1] - home[1]) if home else 0, hh))
+        if not cands or (home is None and len(cands) > 1):
+            return False, "Can't tell which way you're facing: turn so the N shows on the compass and press Teach again."
+        h = min(cands)[1]
+    p = minimap.position(img, h)
+    if p is None:
+        return False, "Couldn't read your position on the minimap."
+    learned.add_safe(p, h, [])
+    return True, "Safe saved. The bot will walk straight to it."
+
+
 def latest_frame():
     dirs = sorted(d for d in glob.glob(os.path.join(RUNS, "2*")) if os.path.isdir(d))
     if not dirs:
@@ -565,6 +609,14 @@ class H(BaseHTTPRequestHandler):
             if UPDATE["page"] and UPDATE["page"].startswith("https://github.com/"):
                 webbrowser.open(UPDATE["page"])
             return self.send(200, {"ok": True})
+        if p == "/api/teach_safe":
+            if BOT.running():
+                return self.send(200, {"ok": False, "msg": "Stop the bot first, then stand at your safe."})
+            try:
+                ok, msg = teach_safe()
+            except Exception as e:
+                ok, msg = False, f"Couldn't save the safe: {e}"
+            return self.send(200, {"ok": ok, "msg": msg})
         if p == "/api/forget_base":
             if BOT.running():
                 return self.send(200, {"ok": False, "msg": "Stop the bot first."})

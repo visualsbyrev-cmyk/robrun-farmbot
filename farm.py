@@ -758,7 +758,11 @@ class Bot:
             if d["table_menu"]:  # standing at a table and its Harvest is greyed: still growing
                 return "not_ready" if arrived else "unknown"
             saw_icon = saw_icon or bool(d["ready"])
-        return "icon" if saw_icon else "unknown"
+        if saw_icon:
+            return "icon"
+        # Table not in view from here (a pillar between camera and table, or we stopped a bit off): look
+        # all the way round before giving up - if it's ready, its icon shows from close by.
+        return "icon" if await self.scan_around() else "unknown"
 
     async def watch(self, seconds, sched=None) -> bool:
         """Wait up to `seconds` without input, taking a screenshot every ~10 s. True as soon as something
@@ -817,10 +821,14 @@ class Bot:
         import math
         print(f"  nav: at ({p[0]:.1f},{p[1]:.1f}), heading {h:.0f}")
         if math.hypot(p[0] - safe_pos[0], p[1] - safe_pos[1]) > 3:
-            for door in learned.safe_route():
-                if await self.walk_to(door, to_safe=True):
-                    break
-                print(f"  nav: couldn't reach doorway point {door}, trying the next")
+            # straight there first (obstacles are handled on the way); the recorded route is only a
+            # fallback: it's just where the last trip happened to walk, often a detour
+            if not await self.walk_to(safe_pos, tol=1.0, max_steps=18, to_safe=True):
+                print("  nav: no straight way to the safe, following the last route")
+                for door in learned.safe_route():
+                    if await self.walk_to(door, to_safe=True):
+                        break
+                    print(f"  nav: couldn't reach doorway point {door}, trying the next")
         if not await self.walk_to(safe_pos, tol=1.0, to_safe=True):
             print("  nav: couldn't reach the safe spot")
         for bearing in (safe_facing, safe_facing + 15, safe_facing - 15, safe_facing + 30, safe_facing - 30):
@@ -1078,7 +1086,9 @@ async def main(a):
 
                 await bot.calibrate_sensitivity()  # every player's mouse sensitivity is different
                 await bot.level_camera()  # a stopped run can leave the camera tilted
-                sched = schedule.Schedule.load(SCHED_PATH, prior_grow_s=35 * 60)
+                # flip_radius=0: here a misread heading also mirrors the position far away, so "same spot,
+                # opposite facing" is the table across the aisle, not a misread
+                sched = schedule.Schedule.load(SCHED_PATH, prior_grow_s=35 * 60, retry_max_s=240, flip_radius=0.0)
                 print(f"  schedule: {len(sched.tables)} known harvest spots, grow time ~{sched.grow_time() / 60:.0f} min")
                 harvests = 0
                 since_check, last_free = 0, None  # bag reading state
@@ -1188,7 +1198,9 @@ async def main(a):
                             continue
                     # downtime: nothing to harvest for a while, so empty the bag into the safe now
                     wait = sched.seconds_until_next(time.time())  # the scan/round above took a while
-                    if carrying and not a.no_idle_bank and (wait is None or wait > 100):
+                    # only when we know where the safe is: searching for it by sight can take minutes
+                    # (teach it in the app); a full bag still goes to the safe either way
+                    if carrying and not a.no_idle_bank and learned.safe() is not None and (wait is None or wait > 100):
                         bag = await bot.check_bag()
                         print(f"  downtime bag: {bag}")
                         if bag and bag["weed"]:

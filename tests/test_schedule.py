@@ -61,7 +61,7 @@ class TestIdentity(unittest.TestCase):
         # review finding 1: tables 2-5 px apart; a neighbour facing the other way must not be booked here
         s = Schedule()
         a = s.register_harvest((0.0, 0.0), 0, 0)
-        b = s.register_harvest((2.2, 0.0), 180, 2400, table_id=a)
+        b = s.register_harvest((2.2, 0.0), 180, 900, table_id=a)   # 15 min later: a isn't due yet
         self.assertNotEqual(b, a)
         self.assertEqual(s.tables[a].positions, [[0.0, 0.0]])
 
@@ -81,7 +81,7 @@ class TestIdentity(unittest.TestCase):
 
 class TestReviewFixes(unittest.TestCase):
     def _two_cycles(self):
-        s = Schedule(prior_grow_s=35 * 60)
+        s = Schedule(prior_grow_s=35 * 60, flip_radius=0.0)  # as farm.py uses it
         a = s.register_harvest((24.0, -2.0), 30, 0)
         s.register_harvest((24.0, -2.0), 30, 35 * 60)
         b = s.register_harvest((28.0, -6.0), 200, 60)
@@ -109,6 +109,26 @@ class TestReviewFixes(unittest.TestCase):
             t += 300
             s.mark_not_ready(a, t)
         self.assertLess(abs(s.grow_time() - before), 60)
+
+    def test_overdue_spot_adopts_new_pose(self):
+        # the same table reached from a new spot while its old spot is due: one table, moved
+        s, a, b = self._two_cycles()
+        t = 35 * 60 + 36 * 60                       # spot a is due again
+        c = s.register_harvest((25.8, -3.1), 120, t)  # 2.0 px away, other facing
+        self.assertEqual(c, a)
+        self.assertEqual(len(s.tables), 2)
+        self.assertEqual(s.tables[a].positions, [[25.8, -3.1]])
+
+    def test_across_aisle_is_not_adopted(self):
+        s, a, b = self._two_cycles()
+        t = 35 * 60 + 36 * 60
+        self.assertNotEqual(s.register_harvest((24.3, -2.2), 210, t), a)  # 0.4 px, facing the other way
+
+    def test_nearby_spot_not_due_is_not_adopted(self):
+        s, a, b = self._two_cycles()
+        t = 35 * 60 + 10 * 60                       # a was harvested 10 min ago: not due
+        c = s.register_harvest((25.8, -3.1), 120, t)
+        self.assertNotEqual(c, a)
 
     def test_postpone_records_no_grow_evidence(self):
         s, a, b = self._two_cycles()

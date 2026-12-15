@@ -34,8 +34,12 @@ unzip it, and double-click `install.bat`.</sub>
 your harvests and your safe's value. Clicks go straight through it. Turn it off or move it in the app's
 **Settings**.
 
-The first few harvests are a bit slower: **it learns your base by itself** (where your tables and safe
-are) and gets faster once it knows. Moved to a new base? App > **Base** > **Forget my base**.
+The first few harvests are a bit slower: **it learns your base by itself** (where your tables are and
+how long they take to regrow) and gets faster once it knows.
+
+**Show it your safe once:** stop the bot, stand right in front of your safe so its *LARGE SAFE* prompt
+shows, and press **Base > Teach my safe** in the app. Then it walks straight there to deposit. (Without
+that it searches for the safe by sight, which doesn't work in every base.) Moved to a new base? App > **Base** > **Forget my base**.
 
 ### Good to know
 
