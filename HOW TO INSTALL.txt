@@ -11,6 +11,7 @@ INSTALL (once)
 
 USE
   1. In ROB RUN: Display mode = Borderless Windowed, resolution = 16:9 (1920x1080, 2560x1440...).
+     Not a stretched resolution (like 1440x1080): the bot needs a normal 16:9 picture.
   2. Walk into your grow room.
   3. Double-click "ROB RUN Farm Bot" on your desktop, press Start farming.
   4. Hands off the game while it farms.

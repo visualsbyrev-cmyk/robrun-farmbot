@@ -23,6 +23,7 @@ unzip it, and double-click `install.bat`.</sub>
 ## Use it
 
 1. In ROB RUN, set **Display mode: Borderless Windowed** and a **16:9 resolution** (1920x1080, 2560x1440, ...).
+   Not a stretched resolution: the bot needs the normal 16:9 picture.
 2. Walk into your **grow room**.
 3. Double-click **ROB RUN Farm Bot** on your desktop and press **Start farming**.
 4. **Hands off the game** while it farms. To stop: **Stop** in the app, or **F8** from anywhere
@@ -70,7 +71,7 @@ machine-learning guess. You can report it as a false positive at
 | Problem | Fix |
 |---|---|
 | "ROB RUN isn't open" | Start the game first, then press Start farming. |
-| "not 16:9" | Set the game to a 16:9 resolution (see `AGENTS.md` for other screens). |
+| "not 16:9" / stopped right away | Set the game to a **16:9** resolution, e.g. your monitor's normal one. **Stretched resolutions (1440x1080 etc.) aren't supported**: switch while botting. |
 | It doesn't move or turn | Use **Borderless Windowed**, not Fullscreen. |
 | App window blank or won't open | Close it, open it again. Still nothing: run the installer again. |
 | Anything else | Open the folder in Claude Code or another AI agent: `AGENTS.md` tells it how to fix the bot. |

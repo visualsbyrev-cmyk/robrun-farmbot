@@ -218,9 +218,18 @@ def status():
     error = None
     code = None if BOT.proc is None else BOT.proc.poll()
     if not running and code not in (None, 0):
-        last = [l.strip() for l in err.splitlines() if l.strip() and not l.startswith(" ")]
-        msg = last[-1] if last else f"The bot stopped unexpectedly (exit code {code})."
-        error = re.sub(r"^(SystemExit|\w+Error): ", "", msg)[:300]
+        # The bot's own explanations (SystemExit) can be buried inside an asyncio exception-group report:
+        # look for them anywhere first, then fall back to the last real error line.
+        why = re.findall(r"SystemExit: (.+)", err)
+        if why:
+            error = why[-1].strip()[:300]
+        else:
+            lines = [l.strip(" |+") for l in err.splitlines() if l.strip(" |+")]
+            errs = [l for l in lines if re.match(r"^[A-Za-z_.]*(Error|Exception|Exit)\b.*:", l) or not l.startswith(("File ", "Traceback", "^", "~"))]
+            msg = errs[-1] if errs else f"The bot stopped unexpectedly (exit code {code})."
+            error = re.sub(r"^[\w.]*(Error|Exception|Exit\w*): ", "", msg)[:300]
+        if "not 16:9" in error:
+            error += " (Stretched resolutions aren't supported: use your monitor's normal 16:9 resolution while botting.)"
     # what it's doing right now: the last meaningful line
     doing = ""
     for ln in reversed(lines):
