@@ -4,7 +4,8 @@
 ; What it does: copies the bot to %LOCALAPPDATA%\Programs\Rob Run Farm Bot (no admin needed), runs
 ; install.ps1 to set up Python and the packages (installs Python 3.12 with winget if it's missing),
 ; adds Start menu + desktop shortcuts to the app, and registers a normal uninstaller.
-; Updating: run a newer setup over it; settings.json and learned.json (your base) are kept.
+; Updating: run a newer setup over it; settings.json and learned.json (your base) are kept. The app updates
+; itself: it runs the new setup with /SILENT /UPDATE=1, and /UPDATE=1 makes setup reopen the app at the end.
 
 #ifndef AppVersion
   #define AppVersion "1.4"
@@ -76,5 +77,9 @@ begin
              '(tick "Add to PATH") and run setup again.', mbError, MB_OK);
     end;
     WizardForm.ProgressGauge.Style := npbstNormal;
+    // auto-update from the app (/UPDATE=1): reopen the app now that it's fully set up
+    if ExpandConstant('{param:UPDATE|0}') = '1' then
+      Exec(ExpandConstant('{app}\.venv\Scripts\pythonw.exe'), '"' + ExpandConstant('{app}\app.py') + '"',
+           ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode);
   end;
 end;

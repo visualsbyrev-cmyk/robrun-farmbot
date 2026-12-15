@@ -70,7 +70,11 @@ kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 
 .tabs button{min-height:28px;min-width:92px;border:0;border-radius:99px;background:transparent;color:var(--mut);padding:0 14px}
 .tabs button:hover{color:var(--ink);background:rgba(255,255,255,.06)}
 .tabs button[aria-selected=true]{color:var(--ink);background:rgba(255,255,255,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
-.btns{display:flex;gap:5px;min-width:190px;justify-content:flex-end}
+.btns{display:flex;gap:5px;min-width:190px;justify-content:flex-end;align-items:center}
+.upd{display:none;min-height:26px;padding:0 11px;font-size:12px}
+.upd.show{display:inline-block}
+.notes{max-height:220px;overflow:auto;white-space:pre-wrap;font-size:12.5px;color:var(--mut);background:rgba(0,0,0,.25);
+  border:1px solid var(--line);border-radius:10px;padding:10px;margin:0 0 14px;user-select:text}
 .ic{width:28px;height:28px;min-height:0;padding:0;border:0;border-radius:50%;background:rgba(255,255,255,.07);color:var(--ink);display:grid;place-items:center}
 .ic:hover:not(:disabled){background:rgba(255,255,255,.16)}
 .ic.x:hover:not(:disabled){background:rgba(255,107,107,.85);color:#fff}
@@ -198,6 +202,7 @@ ol.steps b{font-weight:700}
     <button type="button" data-tab="base" aria-selected="false">Base</button>
   </nav>
   <span class="btns">
+    <button type="button" class="lime upd" id="bUpd" title="A new version is out">Update</button>
     <button type="button" class="ic" id="wMin" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 11h14v2.4H5z"/></svg></button>
     <button type="button" class="ic x" id="wClose" title="Close (stops the bot)" aria-label="Close"><svg viewBox="0 0 24 24"><path fill="currentColor" d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button>
   </span>
@@ -261,6 +266,10 @@ ol.steps b{font-weight:700}
   <section data-pane="settings" class="page" hidden>
     <div class="plate set" id="setNums"><span class="sect">Timing</span></div>
     <div class="plate set" id="setBools"><span class="sect">Behaviour</span></div>
+    <div class="plate wide lrow">
+      <span><span class="sect">Version <span id="ver">–</span></span><span class="sub" id="verNote" style="display:block;margin-top:3px"></span></span>
+      <button type="button" id="bCheck">Check now</button>
+    </div>
     <div class="wide btnrow">
       <button type="button" class="lime" id="bSave">Save</button>
       <button type="button" id="bReset">Defaults</button>
@@ -294,6 +303,12 @@ ol.steps b{font-weight:700}
 <div class="back" id="logBack"><div class="panel" style="max-width:none;width:min(1000px,94vw);height:84vh;display:flex;flex-direction:column;gap:10px">
   <div class="lrow"><span class="sect">Full log</span><button type="button" id="logClose">Close</button></div>
   <pre id="logText" style="flex:1;min-height:0;overflow:auto;margin:0;padding:10px;border-radius:10px;background:rgba(0,0,0,.35);border:1px solid var(--line);font:11.5px/1.45 Consolas,monospace;color:#d9d6e2;user-select:text;white-space:pre-wrap"></pre>
+</div></div>
+<div class="back" id="updBack"><div class="panel" style="max-width:520px">
+  <span class="sect">Update to <span id="updVer"></span></span>
+  <p id="updText"></p>
+  <div class="notes" id="updNotes"></div>
+  <div class="btnrow" style="justify-content:flex-end"><button type="button" id="updLater">Later</button><button type="button" class="lime" id="updGo">Update now</button></div>
 </div></div>
 <div class="toast" id="toast"></div>
 
@@ -330,6 +345,7 @@ const BOOLS = [
   { k: "idle_bank", l: "Deposit while waiting", h: "Empty the bag into the safe in downtime" },
   { k: "visit_tables", l: "Visit every table", h: "Walk round when no ready plant is in view" },
   { k: "overlay", l: "In-game overlay", h: "A small strip over the game showing what the bot is doing. Clicks go through it." },
+  { k: "auto_update", l: "Check for updates", h: "Looks for a new version when the app opens" },
 ];
 const POS = [["top-right", "Top right"], ["top-middle", "Top middle"], ["bottom-middle", "Bottom middle"]];
 let saved = null, last = {}, safeStamp = null, feedSig = "";
@@ -425,6 +441,13 @@ function render(s) {
   $("fM").querySelector("b").textContent = L.map ? "Learned" : "Not yet"; $("fM").classList.toggle("yes", L.map);
 
   if (!saved) { saved = s.settings; buildSettings(saved); }
+
+  const U = s.update; last.update = U;
+  $("ver").textContent = U.current;
+  $("bUpd").classList.toggle("show", !!U.available && U.state === "idle");
+  $("bUpd").textContent = U.state === "downloading" ? "Downloading…" : `Update ${U.latest || ""}`;
+  $("verNote").textContent = U.state === "downloading" ? "Downloading the update…" : U.state === "installing" ? "Installing the update…"
+    : U.error ? U.error : U.available ? `Version ${U.latest} is available.` : U.latest ? "You're up to date." : "";
 }
 
 async function poll() {
@@ -446,6 +469,23 @@ $("bDeposit").onclick = async () => { const r = await api("/api/deposit", {}); t
 $("bPause").onclick = async () => { const p = last.state === "paused"; await api(p ? "/api/resume" : "/api/pause", {}); toast(p ? "Resuming" : "Pausing after this step"); };
 $("bStop").onclick = async () => { await api("/api/stop", {}); toast("Stopping"); };
 $("bSave").onclick = saveSettings;
+$("bUpd").onclick = () => {
+  const U = last.update; if (!U) return;
+  $("updVer").textContent = U.latest;
+  $("updText").innerHTML = U.installed
+    ? (last.state && last.state !== "stopped" ? "This <b>stops the bot</b>, installs the update and reopens the app (about a minute)." : "Installs the update and reopens the app (about a minute).")
+    : "This copy wasn't installed with the installer, so it can't update itself. Open the download page to get the new version.";
+  $("updGo").textContent = U.installed ? "Update now" : "Open download page";
+  $("updNotes").textContent = U.notes || "";
+  $("updBack").classList.add("show");
+};
+$("updLater").onclick = () => $("updBack").classList.remove("show");
+$("updGo").onclick = async () => {
+  $("updBack").classList.remove("show");
+  if (!last.update.installed) { await api("/api/open_page", {}); return; }
+  const r = await api("/api/update", {}); toast(r.msg, !r.ok);
+};
+$("bCheck").onclick = async () => { $("verNote").textContent = "Checking…"; const r = await api("/api/check_update", {}); toast(r.msg, !r.ok); };
 $("bReset").onclick = async () => { const r = await api("/api/reset_settings", {}); saved = r.settings; buildSettings(saved); markDirty(); toast("Back to defaults"); };
 $("bForget").onclick = async () => {
   if (!await ask("Forget your base?", "The bot forgets where your <b>tables</b> and <b>safe</b> are and learns them again from its next harvests.", "Forget it")) return;

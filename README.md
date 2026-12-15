@@ -14,6 +14,7 @@ settings, and watch what it's doing.
 2. Click through the setup. It downloads Python and a few packages the first time (needs internet),
    then puts **Rob Run Farm Bot** in your Start menu and on your desktop.
 
+It **updates itself**: when a new version is out, an **Update** button appears in the app's title bar.
 Remove it any time from **Settings > Apps** like any other program. Installing a newer version over
 it keeps your settings and what it learned about your base.
 

@@ -1,8 +1,9 @@
 # Builds installer\Output\RobRunFarmBot-Setup.exe from the committed repo (git archive, so nothing
 # local like .venv, runs\ or learned.json gets in). Needs Inno Setup 6 (winget install JRSoftware.InnoSetup).
-param([string]$Version = "1.4")
+param([string]$Version = "")
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
+if (-not $Version) { $Version = (Get-Content (Join-Path $root "VERSION") -Raw).Trim() }  # one source of truth
 $stage = Join-Path $root "build\stage"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null

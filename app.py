@@ -43,6 +43,7 @@ DEFAULTS = {
     "visit_tables": True,     # walk round the tables when no ready icon is in view
     "overlay": True,          # small in-game strip showing what the bot is doing
     "overlay_pos": "top-right",
+    "auto_update": True,      # check GitHub for a new version when the app opens
 }
 OVERLAY_POS = ("top-right", "top-middle", "bottom-middle")
 TOKEN = secrets.token_urlsafe(16)  # the page gets it; other web pages can't drive the bot
@@ -256,6 +257,8 @@ def status():
         "safe_seen": time.strftime("%H:%M", time.localtime(os.path.getmtime(safe_frames[-1]))) if safe_frames else None,
         "learned": lrn,
         "settings": load_settings(), "defaults": DEFAULTS,
+        "update": {k: UPDATE[k] for k in ("current", "latest", "available", "notes", "page", "state",
+                                          "error", "installed")},
     }
 
 
@@ -340,6 +343,97 @@ def safe_value():
             _safe_cache[f] = a if a is not None and (a == b or b is None) else (b if a is None else None)
         threading.Thread(target=work, daemon=True).start()
     return _safe_cache[f]
+
+
+# ---------------------------------------------------------------- auto-update
+# Checks GitHub for a newer release when the app opens (and every 6 hours). Installed copies (made by
+# RobRunFarmBot-Setup.exe, so unins000.exe sits next to app.py) update in one click: download the new
+# installer, check its SHA-256 against the one GitHub publishes, close the bot, run it silently; the
+# installer reopens the app. Copies from the zip/git just get a link to the download page.
+REPO = "visualsbyrev-cmyk/robrun-farmbot"
+SETUP_NAME = "RobRunFarmBot-Setup.exe"
+
+
+def app_version():
+    try:
+        return open(os.path.join(HERE, "VERSION"), encoding="utf-8").read().strip()
+    except OSError:
+        return "0"
+
+
+def _vtuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:4]) or (0,)
+
+
+INSTALLED = os.path.exists(os.path.join(HERE, "unins000.exe"))
+UPDATE = {"current": app_version(), "latest": None, "available": False, "notes": "", "page": None,
+          "url": None, "sha256": None, "size": 0, "state": "idle", "error": None, "installed": INSTALLED,
+          "checked": 0}
+
+
+def check_update():
+    import urllib.request as ur
+    try:
+        req = ur.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
+                         headers={"User-Agent": "RobRunFarmBot-updater", "Accept": "application/vnd.github+json"})
+        with ur.urlopen(req, timeout=15) as r:
+            rel = json.loads(r.read())
+        asset = next((a for a in rel.get("assets", []) if a.get("name") == SETUP_NAME), None)
+        latest = rel.get("tag_name", "").lstrip("v")
+        UPDATE.update(latest=latest, page=rel.get("html_url"), notes=(rel.get("body") or "")[:4000],
+                      available=_vtuple(latest) > _vtuple(UPDATE["current"]), checked=time.time(), error=None)
+        if asset:
+            dg = asset.get("digest") or ""
+            UPDATE.update(url=asset.get("browser_download_url"), size=asset.get("size", 0),
+                          sha256=dg[7:] if dg.startswith("sha256:") else None)
+    except Exception as e:  # offline, GitHub down, rate-limited: try again later
+        UPDATE["error"] = f"Couldn't check for updates ({type(e).__name__})."
+
+
+def update_loop():
+    while True:
+        if load_settings().get("auto_update", True):
+            check_update()
+        time.sleep(6 * 3600)
+
+
+def install_update():
+    """Download, verify and run the new installer. Returns (ok, message)."""
+    import hashlib
+    import tempfile
+    import urllib.request as ur
+    if not (UPDATE["available"] and UPDATE["url"]):
+        return False, "No update available."
+    if not INSTALLED:
+        return False, "This copy wasn't installed with the installer: download the update from the page."
+    if not UPDATE["sha256"]:
+        return False, "GitHub didn't give a checksum for the update, so it won't be installed automatically."
+    try:
+        UPDATE.update(state="downloading", error=None)
+        dest = os.path.join(tempfile.gettempdir(), f"RobRunFarmBot-Setup-{UPDATE['latest']}.exe")
+        h = hashlib.sha256()
+        req = ur.Request(UPDATE["url"], headers={"User-Agent": "RobRunFarmBot-updater"})
+        with ur.urlopen(req, timeout=120) as r, open(dest, "wb") as f:
+            while True:
+                b = r.read(1 << 16)
+                if not b:
+                    break
+                h.update(b)
+                f.write(b)
+        if h.hexdigest().lower() != UPDATE["sha256"].lower():
+            os.remove(dest)
+            UPDATE.update(state="idle", error="The download didn't match GitHub's checksum, so it wasn't installed.")
+            return False, UPDATE["error"]
+        UPDATE["state"] = "installing"
+        BOT.stop()
+        OVERLAY.stop()
+        # /UPDATE=1 tells our installer to reopen the app when it's done
+        subprocess.Popen([dest, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1"],
+                         creationflags=getattr(subprocess, "DETACHED_PROCESS", 0x8))
+        return True, "Updating: the app closes and reopens in a minute."
+    except Exception as e:
+        UPDATE.update(state="idle", error=f"Update failed: {e}")
+        return False, UPDATE["error"]
 
 
 # ---------------------------------------------------------------- web server
@@ -438,6 +532,20 @@ class H(BaseHTTPRequestHandler):
             json.dump(DEFAULTS, open(SETTINGS, "w", encoding="utf-8"), indent=2)
             OVERLAY.sync()
             return self.send(200, {"ok": True, "settings": load_settings()})
+        if p == "/api/check_update":
+            check_update()
+            return self.send(200, {"ok": UPDATE["error"] is None, "msg": UPDATE["error"] or (
+                f"Version {UPDATE['latest']} is available." if UPDATE["available"] else "You're up to date.")})
+        if p == "/api/update":
+            ok, msg = install_update()
+            if ok:  # let the reply reach the page, then close so the installer can replace our files
+                threading.Timer(1.5, lambda: os._exit(0)).start()
+            return self.send(200, {"ok": ok, "msg": msg})
+        if p == "/api/open_page":
+            import webbrowser
+            if UPDATE["page"] and UPDATE["page"].startswith("https://github.com/"):
+                webbrowser.open(UPDATE["page"])
+            return self.send(200, {"ok": True})
         if p == "/api/forget_base":
             if BOT.running():
                 return self.send(200, {"ok": False, "msg": "Stop the bot first."})
@@ -532,6 +640,7 @@ def main():
     print("ROB RUN Farm Bot app:", url)
     OVERLAY.url = url.rstrip("/")
     OVERLAY.sync()
+    threading.Thread(target=update_loop, daemon=True).start()
     try:
         import webview  # pywebview: a borderless window with our own title bar
     except ImportError:
