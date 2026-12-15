@@ -2,6 +2,8 @@ ROB RUN Farm Bot - how to install and use
 ==========================================
 
 INSTALL (once)
+  Easiest: run RobRunFarmBot-Setup.exe from the download page instead of this zip.
+  With this zip:
   1. Make sure this folder is unzipped (not opened inside the zip).
   2. Double-click install.bat
      If Windows says "Windows protected your PC": click More info, then Run anyway.
@@ -22,6 +24,10 @@ Moved base? In the app: Base > Forget my base.
 
 "Virus detected"? It's a false positive from heuristics (it presses keys for you).
 Don't turn your antivirus off: allow just this file (Windows Security > Protection history > Allow).
+
+"Virus detected"? A false positive from heuristics (it presses keys for you).
+Don't turn your antivirus off: allow just this file
+(Windows Security > Protection history > the item > Allow on device).
 
 Unofficial fan tool, not made by Kefir. Use at your own risk.
 More help: README.md
