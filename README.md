@@ -44,12 +44,23 @@ how long they take to regrow) and gets faster once it knows.
 shows, and press **Base > Teach my safe** in the app. Then it walks straight there to deposit. (Without
 that it searches for the safe by sight, which doesn't work in every base.) Moved to a new base? App > **Base** > **Forget my base**.
 
+**More safes in your house?** When the grow room's safe is full, the bot can carry the weed to your other
+safes, behind doors. It only goes with a **full bag**, and it **closes every door behind it** and checks on
+screen that it's shut before it moves on (an open door lets raiders in). Show it the way once: in the app,
+**Base > Your other safes > Record the way**, then walk from your grow room to your safes like normal (open
+a door, walk through, close it behind you; open each safe you want it to use, then close it) and press
+**F8** at the last safe. **Try it** sends it on one trip with what's in your bag so you can watch. Doors
+only: a gate says "Press" both ways, so the bot can't tell if it's shut.
+
 ### Good to know
 
 - It plays with real keyboard and mouse input and briefly brings the game to the front when it moves,
   so leave the PC alone while it runs (watching something on a second screen is fine).
 - It deposits into a **safe in or next to your grow room**. Keep some free bag slots. When the safe is
-  full it stops and tells you: empty it and press Start again.
+  full it takes the weed to your other safes if you showed it the way (above); otherwise it stops and
+  tells you: empty it and press Start again.
+- It only ever puts **weed** in a safe. If a full safe pushes one of its items into your bag (the game
+  swaps when you quick-transfer into a full safe), the bot puts it straight back.
 - If the bot gets stuck it walks back into the grow room and tries again; the **Activity** list in the
   app shows what it's doing, and **Full log** has every detail.
 - Unofficial fan tool, not made by or linked to Kefir. Botting may be against the game's rules:
@@ -84,7 +95,9 @@ machine-learning guess. You can report it as a false positive at
 | It doesn't move or turn | Use **Borderless Windowed**, not Fullscreen. |
 | It walks to ready tables but never harvests / "doesn't start a harvest" | Your interact key isn't E: set **Settings > Keybinds > Interact** to the key shown next to *Harvest* on a grow table. |
 | "doesn't open your bag" | Set **Settings > Keybinds > Inventory** to the key that opens your bag. |
-| "Your safe is full" | Empty the safe, then press Start farming again. |
+| "Your safe is full" | Empty the safe, or show the bot the way to your other safes (**Base > Your other safes**), then press Start farming again. |
+| "A door ... might still be OPEN" | The bot couldn't see a door shut: close it in the game. It stops rather than leave your base open. |
+| "Couldn't learn the way" | Record it again: start in the grow room, close every door behind you, open each safe, F8 at the last one. Keep the game window open (not minimized) while you walk. |
 | App window blank or won't open | Close it, open it again. Still nothing: run the installer again. |
 | Anything else | Open the folder in Claude Code or another AI agent: `AGENTS.md` tells it how to fix the bot. |
 
@@ -121,7 +134,11 @@ trip there). Until then it finds the safe and far tables by sight, which is slow
   doesn't start one, it stops and tells you to check your keybinds instead of trying forever.
 - **Uses your keybinds** for everything it presses (interact, inventory, WASD, quick transfer).
 - **Banks during downtime** and never presses interact with the safe open (that's Take All there).
-- **Stops when the safe is full** (and your bag too) instead of walking to tables it can't harvest.
+- **Stops when the safe is full** (and your bag too) instead of walking to tables it can't harvest, or
+  **carries the weed to your other safes** and closes every door behind it (each one checked shut on screen;
+  F8 during a trip closes the open door first).
+- **Learns how you walk.** It times its own steps and remembers where each door and safe prompt shows, so
+  its trips get quicker the more it makes.
 
 ### For developers
 
@@ -202,6 +219,8 @@ and in each only the last ~30 minutes of everyday screenshots. Every harvest, ba
 | `minimap.py` / `learned.py` | Position on your base from the HUD minimap; what the bot has learned about your base |
 | `farm_bot.py` | Vision: icon/menu detection (`detect`), grow-lamp finder, fast template matching |
 | `inventory.py` | Bag and safe screens, safe door finder, Qwen helpers |
+| `prompt.py` | Reads the game's interaction prompt (DOOR Open/Close, SMALL/MEDIUM/LARGE SAFE) |
+| `tools/record_walk.py` / `tools/learn_walk.py` | Record the way to your other safes, and turn it into a route (the app's **Record the way** runs both) |
 | `hotkey.py` | F8 / Pause hotkeys, and the app's pause/stop (a control file) |
 | `watch.py` | Optional watcher: 1 screenshot a second plus alerts, no input |
 | `wp.py` | Tiny WindowPilot command-line tool for calibration (`wp.py shot`) |
@@ -218,6 +237,8 @@ and in each only the last ~30 minutes of everyday screenshots. Every harvest, ba
 - Safe: "LARGE SAFE / [E] Open". Inside, **Ctrl+click** moves a stack, **E = Take All** (dangerous),
   Esc closes. Bag: 6x9 grid, locked bottom rows show an X, weed stacks to 10.
 - The grow room fits 6 tables. The safe is in the side room with the blue blueprint poster.
+- Doors: "DOOR / [E] Open" when shut, "DOOR / [E] Close" when open. Gates: "GATE / [E] Press" both ways.
+- Quick transfer into a full safe can swap one of the safe's items into your bag, or show "Cannot perform action".
 
 ## Other aspect ratios
 

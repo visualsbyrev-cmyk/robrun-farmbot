@@ -16,7 +16,8 @@ import shutil
 KEEP_RUNS = 3
 KEEP_EVERYDAY = 3000  # about the last 30 minutes, ~1 GB
 EVENT_TAGS = {"_pre_e", "_harvesting", "_bag", "_safe", "_open_safe", "_safe_done", "_goto_safe",
-              "_goto_safe_lamps", "_goto_safe_nw", "_compass", "_cal", "_end"}
+              "_goto_safe_lamps", "_goto_safe_nw", "_compass", "_cal", "_end",
+              "_door", "_safe_prompt"}  # door checks are kept: proof each door was seen shut
 RUN_NAME = re.compile(r"\d{8}-\d{6}$")
 FRAME_NAME = re.compile(r"(\d+)(.*)\.jpg$")
 SAFE_FRAME = "_safe_done.jpg"

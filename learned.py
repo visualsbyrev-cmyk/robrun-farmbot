@@ -162,3 +162,74 @@ def safe_route():
     """Doorway points to walk through on the way to the safe (most recent successful route first)."""
     r = _D.get("safe_routes", [])
     return [tuple(p) for p in reversed(r[-1])] if r else []
+
+
+# ---------------------------------------------------------------- storage safes (behind doors)
+def set_storage_route(steps):
+    """The way from the grow room to the extra safes, learned from a walk the player recorded
+    (tools/learn_walk.py): [{"walk": [e, n]}, {"door": {"a": [e, n, facing], "b": [...]}},
+    {"safe": {"kind", "pos", "facing"}}, ...]. Door "a" = where to stand to open it on the way out,
+    "b" = where to stand on the other side to close it again."""
+    _D["storage_route"] = steps
+    _save()
+
+
+def storage_route():
+    return _D.get("storage_route") or []
+
+
+# ---------------------------------------------------------------- learned from the bot's own moves
+# Every walk step (W held for t seconds, then the minimap distance it moved) and every spot where a door
+# or safe prompt actually showed up. The bot uses them to hold W for the right time in one go, and to walk
+# straight to where the prompt shows next time instead of searching for it.
+WALK_T0 = 0.08          # s of a W press before the character gets going
+_walk_unsaved = 0
+
+
+def add_walk_sample(secs, dist):
+    global _walk_unsaved
+    s = _D.setdefault("walk_samples", [])
+    s.append([round(float(secs), 2), round(float(dist), 2)])
+    del s[:-300]
+    _walk_unsaved += 1
+    if _walk_unsaved >= 5:  # not every step: the app reads this file every 1.5 s
+        _walk_unsaved = 0
+        _save()
+
+
+def walk_model():
+    """(speed px/s, slide px) from the bot's own steps: distance = slide + speed * seconds held. The
+    character keeps sliding a bit after W is let go (0.15 s taps moved ~1.1 px in the first live trip), so
+    a plain distance/time overestimates the speed. Robust fit (Theil-Sen: median of pairwise slopes), on
+    steps that actually moved (into a wall = 0) and weren't misread. None until there are enough varied steps."""
+    pts = [(t, d) for t, d in _D.get("walk_samples", []) if 0.25 <= d < 8 and t <= 2.5]
+    if len(pts) < 12 or sum(1 for t, _ in pts if t >= 0.6) < 3:
+        return None
+    slopes = [(d2 - d1) / (t2 - t1) for i, (t1, d1) in enumerate(pts) for t2, d2 in pts[i + 1:] if abs(t2 - t1) >= 0.2]
+    if len(slopes) < 10:
+        return None
+    v = st.median(slopes)
+    if v <= 0.3:
+        return None
+    c = st.median(d - v * t for t, d in pts)
+    return v, max(0.0, c)
+
+
+def add_prompt_spot(key, p, heading):
+    """Where (position, camera heading) the prompt of `key` (e.g. "door3a", "safe12") showed up."""
+    if p is None or heading is None:
+        return
+    s = _D.setdefault("prompt_spots", {}).setdefault(key, [])
+    s.append([round(p[0], 2), round(p[1], 2), round(heading, 1)])
+    del s[:-10]
+    _save()
+
+
+def prompt_spot(key):
+    """(east, north, heading) where that prompt usually shows, or None until it has been seen."""
+    s = _D.get("prompt_spots", {}).get(key)
+    if not s:
+        return None
+    hx = sum(math.cos(math.radians(v[2])) for v in s)
+    hy = sum(math.sin(math.radians(v[2])) for v in s)
+    return (st.median(v[0] for v in s), st.median(v[1] for v in s), math.degrees(math.atan2(hy, hx)))

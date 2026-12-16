@@ -131,6 +131,8 @@ class Bot:
         with self.lock:
             if self.running():
                 return False, "The bot is already running."
+            if RECORDER.busy():
+                return False, "Finish recording the way to your safes first."
             open(CONTROL, "w").write("run")
             env = dict(os.environ, PYTHONUNBUFFERED="1", ROBRUN_CONTROL=CONTROL, ROBRUN_APP_PID=str(os.getpid()))
             out, err = open(LOG, "w", encoding="utf-8"), open(ERR, "w", encoding="utf-8")
@@ -187,6 +189,107 @@ class Overlay:
 OVERLAY = Overlay()
 OVERLAY_MOVE = {"on": False}  # the strip takes the mouse so it can be dragged (Move overlay in the app)
 
+
+def route_summary(steps):
+    return {"doors": sum(1 for st in steps if "door" in st), "safes": sum(1 for st in steps if "safe" in st)}
+
+
+def last_line(text):
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
+    return lines[-1] if lines else ""
+
+
+class RouteRecorder:
+    """Base tab > Record the way: tools/record_walk.py takes screenshots while the player walks from the
+    grow room to their other safes (it presses nothing), then tools/learn_walk.py turns the walk into the
+    storage route in learned.json. F8 in the game or Stop in the app ends the walk."""
+    def __init__(self):
+        self.proc = None
+        self.dir = None
+        self.state = "idle"  # idle / recording / learning
+        self.msg, self.ok, self.started = "", None, None
+        self.stopfile = os.path.join(RUNS, "walk-stop.txt")
+        self.lock = threading.Lock()
+
+    def busy(self):
+        return self.state != "idle"
+
+    def start(self):
+        with self.lock:
+            if self.state != "idle":
+                return False, "Already recording."
+            if BOT.running():
+                return False, "Stop the bot first."
+            import importlib
+            import learned
+            import win32gui
+            importlib.reload(learned)
+            if learned.home() is None or learned.angle_sum() is None:
+                return False, "Start farming first, so the bot learns your grow room and the map."
+            if not win32gui.FindWindow(None, "ROB RUN"):
+                return False, "ROB RUN isn't open."
+            os.makedirs(RUNS, exist_ok=True)
+            if os.path.exists(self.stopfile):
+                os.remove(self.stopfile)
+            self.dir = os.path.join(RUNS, "walk-" + time.strftime("%Y%m%d-%H%M%S"))
+            with open(os.path.join(RUNS, "walk.log"), "w", encoding="utf-8") as log:
+                self.proc = subprocess.Popen([PY, os.path.join(HERE, "tools", "record_walk.py"),
+                                              "--key", load_settings()["key_interact"], "--out", self.dir,
+                                              "--stop-file", self.stopfile],
+                                             cwd=HERE, stdout=log, stderr=subprocess.STDOUT,
+                                             env=dict(os.environ, PYTHONUNBUFFERED="1"),
+                                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self.state, self.ok, self.started = "recording", None, time.time()
+            self.msg = "Recording. Walk to your safes, then press F8 (or Stop) at the last one."
+            threading.Thread(target=self._finish, daemon=True).start()
+            return True, "Recording: walk to your safes"
+
+    def stop(self):
+        if self.state == "recording":
+            with open(self.stopfile, "w") as f:
+                f.write("stop")
+
+    def kill(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+
+    def _finish(self):
+        code = self.proc.wait()
+        if os.path.exists(self.stopfile):
+            os.remove(self.stopfile)
+        if code != 0:
+            why = last_line(read(os.path.join(RUNS, "walk.log")))
+            self.ok, self.msg, self.state = False, why or "The recording stopped unexpectedly.", "idle"
+            return
+        self.state, self.msg = "learning", "Learning the way…"
+        try:
+            r = subprocess.run([PY, os.path.join(HERE, "tools", "learn_walk.py"), self.dir, "--save"], cwd=HERE,
+                               capture_output=True, text=True, timeout=600,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            ok, why = r.returncode == 0, last_line(r.stderr)
+        except Exception as e:
+            ok, why = False, str(e)
+        if ok:
+            import importlib
+            import learned
+            importlib.reload(learned)
+            n = route_summary(learned.storage_route())
+            self.ok = True
+            self.msg = (f"Learned the way: {n['doors']} door{'s' * (n['doors'] != 1)}, "
+                        f"{n['safes']} safe{'s' * (n['safes'] != 1)}. Press Try it to watch one trip.")
+        else:
+            if "max() arg is an empty sequence" in why or "No such file" in why:
+                why = "nothing was recorded: keep the game open and not minimized while you walk"
+            self.ok, self.msg = False, f"Couldn't learn the way: {why}"
+        # screenshots are ~20 MB a minute: keep only the walk the route came from
+        gone = [w for w in glob.glob(os.path.join(RUNS, "walk-2*")) if os.path.normcase(w) != os.path.normcase(self.dir)]
+        for d in gone if ok else [self.dir]:
+            shutil.rmtree(d, ignore_errors=True)
+        self.state = "idle"
+
+
+RECORDER = RouteRecorder()
+
 # ---------------------------------------------------------------- reading the log
 FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest first
     (r">>> harvest (\d+)/(\d+)", lambda m: f"Harvested a table  ({m[1]} so far)", "good"),
@@ -204,7 +307,18 @@ FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest f
     (r"WindowPilot engine: ready|engine: already running", lambda m: "Input engine ready", "info"),
     (r"stopping so nothing gets wasted", lambda m: "Stopped: couldn't reach the safe with a full bag", "bad"),
     (r"harvest didn't start: .* pressing (\S+)", lambda m: f"Pressed {m[1]} but the harvest didn't start", "warn"),
-    (r"safe is full: no room", lambda m: "The safe is full", "bad"),
+    (r"safe is full: no room", lambda m: "The main safe is full", "warn"),
+    (r"storage: main safe full", lambda m: "Taking the weed to your other safes", "info"),
+    (r"the game pushed one of its items into the bag", lambda m: "Safe full: the game swapped an item out, putting it back", "warn"),
+    (r"put the safe's item back", lambda m: "Put the safe's item back", "good"),
+    (r"WARNING: couldn't put the safe's item back", lambda m: "An item from a safe is in your bag: put it back", "bad"),
+    (r"door: shut \(checked on screen\)", lambda m: "Closed a door behind it (checked)", "good"),
+    (r"door: can't confirm it's shut yet \((\d+)x\)", lambda m: f"Can't see a door shut yet ({m[1]}x): still trying", "bad"),
+    (r"storage: (\d+) clicks into the (\w+ safe)", lambda m: f"Deposited into the {m[2]}", "good"),
+    (r"storage: every safe on the route is full", lambda m: "All your safes are full", "bad"),
+    (r"storage: (couldn't .*); going back", lambda m: f"Storage trip: {m[1]}, coming back", "warn"),
+    (r"closing the open door first", lambda m: "Stopping: closing the open door first", "warn"),
+    (r"A DOOR MAY BE OPEN", lambda m: "A door may be open: close it in the game", "bad"),
     (r"window not found|isn't running|Open ROB RUN first", lambda m: "ROB RUN isn't open: start the game first", "bad"),
 ]
 
@@ -276,8 +390,10 @@ def status():
     import importlib
     import learned
     importlib.reload(learned)  # re-read learned.json (the bot updates it while farming)
-    lrn = {"tables": len(learned.table_spots()), "safe": learned.safe() is not None,
-           "map": learned.angle_sum() is not None}
+    tc = table_count()
+    lrn = {"tables": tc if tc is not None else len(learned.table_spots()), "safe": learned.safe() is not None,
+           "map": learned.angle_sum() is not None, "home": learned.home() is not None,
+           "route": route_summary(learned.storage_route())}
     return {
         "state": state, "mode": BOT.mode, "error": error, "overlay_move": OVERLAY_MOVE["on"],
         "uptime": int(time.time() - BOT.started) if running and BOT.started else 0,
@@ -291,10 +407,37 @@ def status():
         if running and BOT.started and time.time() - BOT.started > 900 else None,
         "safe_seen": taken_at(safe_frames[-1]) if safe_frames else None,
         "learned": lrn,
+        "recorder": {"state": RECORDER.state, "msg": RECORDER.msg, "ok": RECORDER.ok,
+                     "secs": int(time.time() - RECORDER.started) if RECORDER.state == "recording" else 0},
         "settings": load_settings(), "defaults": DEFAULTS,
         "update": {k: UPDATE[k] for k in ("current", "latest", "available", "notes", "page", "state",
                                           "error", "installed")},
     }
+
+
+def count_tables(harvest_times, grow_s):
+    """How many grow tables there are: each table can only be harvested once per grow time, so the most
+    harvests in any window a bit shorter than that is the number of tables. (The old count, distinct
+    harvest spots, said 13 for 6 tables: one table gets harvested from several spots.) None until the
+    harvests span 1.5 grow times."""
+    ts = sorted(harvest_times)
+    if not ts or not grow_s or ts[-1] - ts[0] < 1.5 * grow_s:
+        return None
+    w, best, j = 0.92 * grow_s, 0, 0
+    for i in range(len(ts)):
+        while ts[i] - ts[j] > w:
+            j += 1
+        best = max(best, i - j + 1)
+    return best
+
+
+def table_count():
+    try:
+        import schedule
+        sc = schedule.Schedule.load(os.path.join(HERE, "schedule.json"), prior_grow_s=35 * 60)
+        return count_tables([t for tb in sc.tables.values() for t in tb.harvests], sc.grow_time())
+    except Exception:
+        return None
 
 
 def schedule_info():
@@ -543,6 +686,7 @@ def install_update():
         UPDATE["state"] = "installing"
         BOT.stop()
         OVERLAY.stop()
+        RECORDER.kill()
         # /UPDATE=1 tells our installer to reopen the app when it's done
         subprocess.Popen([dest, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1"],
                          creationflags=getattr(subprocess, "DETACHED_PROCESS", 0x8))
@@ -625,7 +769,8 @@ class H(BaseHTTPRequestHandler):
         except ValueError:
             data = {}
         p = self.path.split("?")[0]
-        if p in ("/api/start", "/api/deposit") and not load_settings()["keys_set"]:
+        if p in ("/api/start", "/api/deposit", "/api/route_record", "/api/route_try") \
+                and not load_settings()["keys_set"]:
             # first Start: the page asks for the player's keybinds, then starts
             return self.send(200, {"ok": False, "need_keys": True, "msg": "Set your keybinds first."})
         if p == "/api/start":
@@ -634,6 +779,31 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/deposit":
             ok, msg = BOT.start(["--bank-now"], mode="deposit")
             return self.send(200, {"ok": ok, "msg": msg})
+        if p == "/api/route_record":
+            try:
+                ok, msg = RECORDER.start()
+            except Exception as e:
+                ok, msg = False, f"Couldn't start recording: {e}"
+            return self.send(200, {"ok": ok, "msg": msg})
+        if p == "/api/route_stop":
+            RECORDER.stop()
+            return self.send(200, {"ok": True})
+        if p == "/api/route_try":  # one real trip now with what's in the bag (the main safe needn't be full)
+            import importlib
+            import learned
+            importlib.reload(learned)
+            if not learned.storage_route():
+                return self.send(200, {"ok": False, "msg": "Record the way to your safes first."})
+            ok, msg = BOT.start(["--storage-now"], mode="storage")
+            return self.send(200, {"ok": ok, "msg": msg})
+        if p == "/api/route_forget":
+            if BOT.running() or RECORDER.busy():
+                return self.send(200, {"ok": False, "msg": "Stop the bot first."})
+            import importlib
+            import learned
+            importlib.reload(learned)  # the newest learned.json: this writes all of it back
+            learned.set_storage_route([])
+            return self.send(200, {"ok": True})
         if p == "/api/overlay_move":
             OVERLAY_MOVE["on"] = bool(data.get("on"))
             OVERLAY.sync()
@@ -744,17 +914,26 @@ def set_window_icon(title, ico):
 
 
 def focus_existing(title):
-    """If the app is already open, bring it to the front and return True."""
+    """If the app is already open, bring it to the front and return True. Only real app windows count:
+    after the app was ended in Task Manager, Explorer can keep a taskbar tab proxy with the same title
+    (class Windows.Internal.Shell.TabProxyWindow), which made the app refuse to start again."""
     import ctypes
     from ctypes import wintypes
     u = ctypes.windll.user32
-    u.FindWindowW.restype = wintypes.HWND
-    hwnd = u.FindWindowW(None, title)
-    if not hwnd:
-        return False
-    u.ShowWindow(hwnd, 9)  # SW_RESTORE
-    u.SetForegroundWindow(hwnd)
-    return True
+    u.FindWindowExW.restype = wintypes.HWND
+    u.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    buf = ctypes.create_unicode_buffer(256)
+    hwnd = None
+    while True:
+        hwnd = u.FindWindowExW(None, hwnd, None, title)
+        if not hwnd:
+            return False
+        u.GetClassNameW(hwnd, buf, 256)
+        if "TabProxy" in buf.value:
+            continue
+        u.ShowWindow(hwnd, 9)  # SW_RESTORE
+        u.SetForegroundWindow(hwnd)
+        return True
 
 
 def main():
@@ -808,6 +987,7 @@ def main():
                 time.sleep(5)
     OVERLAY.stop()
     BOT.stop()
+    RECORDER.kill()
     srv.shutdown()
 
 

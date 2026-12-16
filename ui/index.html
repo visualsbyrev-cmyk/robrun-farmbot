@@ -312,6 +312,25 @@ ol.steps b{font-weight:700}
       <div class="btnrow"><button type="button" class="lime" id="bTeach">Teach my safe</button><span class="sub" id="teachNote"></span></div>
     </div>
     <div class="plate">
+      <span class="sect">Your other safes</span>
+      <p class="sub" style="margin:4px 0 0">When the safe in your grow room is full, the bot can carry the weed to other safes in your house. It only goes with a <b>full bag</b>, and it <b>closes every door behind it</b> and checks on screen that it's shut. Show it the way once:</p>
+      <ol class="steps">
+        <li><span>Bot stopped, <b>stand in your grow room</b>, press Record.</span></li>
+        <li><span><b>Walk to your safes</b> like normal: open a door, walk through, close it behind you. Open each safe you want it to use, then close it.</span></li>
+        <li><span>At the last safe press <kbd>F8</kbd> (or Stop here). Doors only: it can't see if a gate is shut.</span></li>
+      </ol>
+      <div class="facts" style="grid-template-columns:repeat(2,1fr)">
+        <div class="tile" id="fRD"><span class="cap">Doors</span><b>0</b></div>
+        <div class="tile" id="fRS"><span class="cap">Safes</span><b>0</b></div>
+      </div>
+      <div class="btnrow" style="margin-top:10px">
+        <button type="button" class="lime" id="bRec">Record the way</button>
+        <button type="button" id="bTry">Try it</button>
+        <button type="button" class="warn" id="bRouteForget">Forget the way</button>
+      </div>
+      <p class="sub" id="recNote" style="margin:8px 0 0"></p>
+    </div>
+    <div class="plate">
       <span class="sect">Moved base?</span>
       <p class="sub" style="margin:4px 0 12px">Forget the old one and the bot learns the new one from its next harvests and safe trip.</p>
       <button type="button" class="warn" id="bForget">Forget my base</button>
@@ -480,7 +499,8 @@ const ST = {
 
 function render(s) {
   const st = s.state, i = ST[st], running = st !== "stopped";
-  $("state").textContent = running && s.mode === "deposit" && st === "farming" ? "Depositing" : i.word;
+  $("state").textContent = running && st === "farming" && s.mode === "deposit" ? "Depositing"
+    : running && st === "farming" && s.mode === "storage" ? "Safe trip" : i.word;
   $("state").className = "tbig " + (st === "farming" || st === "starting" ? "run" : st === "paused" ? "pause" : "");
   $("bar").className = "hbar " + (st === "farming" || st === "starting" ? "run" : st === "paused" ? "pause" : "");
   $("chip").className = "chip " + i.chip[0]; $("chip").textContent = i.chip[1];
@@ -533,6 +553,15 @@ function render(s) {
   $("fM").querySelector("b").textContent = L.map ? "Learned" : "Not yet"; $("fM").classList.toggle("yes", L.map);
   $("fG").querySelector("b").textContent = s.schedule ? `${s.schedule.grow_min} min` : "–";
   $("fP").querySelector("b").textContent = s.schedule ? s.schedule.spots : 0;
+  const R = L.route || { doors: 0, safes: 0 }, rec = s.recorder || { state: "idle" };
+  $("fRD").querySelector("b").textContent = R.doors; $("fRS").querySelector("b").textContent = R.safes;
+  $("fRS").classList.toggle("yes", R.safes > 0);
+  $("bRec").textContent = rec.state === "recording" ? "Stop here" : rec.state === "learning" ? "Learning…" : R.safes ? "Record it again" : "Record the way";
+  $("bRec").disabled = rec.state === "learning" || (running && rec.state === "idle");
+  $("bTry").disabled = running || rec.state !== "idle" || !R.safes;
+  $("bRouteForget").disabled = running || rec.state !== "idle" || !R.safes;
+  $("recNote").textContent = rec.state === "recording" ? `${rec.msg} (${fmtTime(rec.secs)})` : rec.msg || "";
+  $("recNote").style.color = rec.ok === false ? "var(--red)" : "";
 
   if (!saved) { saved = s.settings; buildSettings(saved); }
   last.settings = s.settings;
@@ -548,7 +577,7 @@ function render(s) {
 }
 
 async function poll() {
-  try { const s = await api("/api/status"); last.state = s.state; render(s); }
+  try { const s = await api("/api/status"); last.state = s.state; last.recorder = s.recorder && s.recorder.state; render(s); }
   catch (e) { $("doing").textContent = "Lost contact with the app. Close it and open it again."; }
   setTimeout(poll, 1500);
 }
@@ -618,6 +647,18 @@ $("bReset").onclick = async () => { const r = await api("/api/reset_settings", {
 $("bTeach").onclick = async () => {
   $("teachNote").textContent = "Looking…";
   const r = await api("/api/teach_safe", {}); $("teachNote").textContent = r.msg; toast(r.ok ? "Safe saved" : r.msg, !r.ok);
+};
+$("bRec").onclick = async () => {
+  if (last.recorder === "recording") { await api("/api/route_stop", {}); toast("Stopping the recording"); return; }
+  go("/api/route_record", "Recording: walk to your safes");
+};
+$("bTry").onclick = async () => {
+  if (!await ask("Try a trip now?", "The bot walks from your grow room to your other safes with the weed in your bag, puts it in, and comes back, closing every door behind it. <b>Hands off</b> until it's back. <kbd>F8</kbd> stops it (it closes an open door first).", "Go")) return;
+  go("/api/route_try", "Going to your other safes");
+};
+$("bRouteForget").onclick = async () => {
+  if (!await ask("Forget the way?", "The bot stops using your other safes until you record the way again. Your grow room and safe stay learned.", "Forget it")) return;
+  const r = await api("/api/route_forget", {}); toast(r.ok ? "Way forgotten" : r.msg, !r.ok);
 };
 $("bForget").onclick = async () => {
   if (!await ask("Forget your base?", "The bot forgets where your <b>tables</b> and <b>safe</b> are and learns them again from its next harvests.", "Forget it")) return;

@@ -18,6 +18,11 @@ from apppid import app_gone
 
 VK_F8, VK_PAUSE = 0x77, 0x13
 paused = threading.Event()  # set = paused
+# A door the bot opened isn't confirmed shut yet (storage trips). A stop then lets the bot close it first
+# (up to DOOR_GRACE s; F8 again = stop right away): an open door lets raiders into that room.
+door_open = threading.Event()
+stopping = threading.Event()   # set while waiting for that door: the bot opens no new door
+DOOR_GRACE = 25.0
 
 
 def start(on_stop=None):
@@ -49,6 +54,22 @@ def start(on_stop=None):
                     elif cmd == "run" and paused.is_set():
                         paused.clear()
                         print("\n*** Resumed from the app ***", flush=True)
+            if stop_why and door_open.is_set():
+                stopping.set()
+                paused.clear()  # a paused bot couldn't close it
+                print(f"\n*** {stop_why}: closing the open door first (F8 again = stop now) ***", flush=True)
+                t_end, f8_was = time.time() + DOOR_GRACE, True
+                while door_open.is_set() and time.time() < t_end:
+                    f8 = down(VK_F8)
+                    if f8 and not f8_was:
+                        print("*** F8 again: stopping now. A DOOR MAY BE OPEN: close it in the game. ***", flush=True)
+                        break
+                    f8_was = f8
+                    time.sleep(0.05)
+                else:
+                    if door_open.is_set():
+                        print("*** couldn't close the door in time. A DOOR MAY BE OPEN: close it in the game. ***",
+                              flush=True)
             if stop_why:
                 print(f"\n*** {stop_why}: stopping the bot ***", flush=True)
                 try:

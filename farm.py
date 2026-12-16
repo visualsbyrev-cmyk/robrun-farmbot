@@ -21,6 +21,7 @@ import hotkey
 import inventory
 import learned
 import minimap
+import prompt
 import runfiles
 import schedule
 from farm_bot import TOKEN, WP_URL, compass_heading, decode, detect, find_lamps, fmt, harvest_bar, HARVEST_BAR_MIN
@@ -33,6 +34,10 @@ AIM_TOL = 45            # px: icon this close to center counts as "facing it"
 COUNTS_PER_PX = 1.6     # mouse counts per screenshot pixel (measured 1.7 far .. 3.9 near; undershoot, loop corrects)
 SCAN_STEP = 700         # counts per turn while searching (~20 degrees)
 WALK_STEP = 0.45        # seconds of W per step
+MAX_HOLD = 1.5          # s: longest W hold before looking again (once the walking speed is learned)
+MAIN_RECHECK = 2 * 3600 # s: once the main safe was full, go straight to the other safes for this long
+STORAGE_MIN_FREE = 3    # the house trip only with the bag full: fewer free slots than this (player's rule)
+LOOKAHEAD = 3.0         # px: follow_path aims at the path this far ahead instead of stopping at each point
 COUNTS_PER_DEG = 19.4   # mouse counts per degree of camera turn (measured: 700 counts = 36 deg on the minimap/compass)
 FULL_TURN = int(360 * COUNTS_PER_DEG)
 TOUR_TURNS = 12         # views per look-around in the tour (30 degrees each)
@@ -47,6 +52,10 @@ SAFE_HEADING = -45      # compass heading (deg east of north) toward the safe ro
 # "d", "interact", "inventory", "transfer"; Bot.call() turns those into the player's keys, so a game set
 # up with F to interact (seen on a friend's PC: E did nothing) works the same as the default E.
 KEYMAP = {"w": "w", "a": "a", "s": "s", "d": "d", "interact": "e", "inventory": "tab", "transfer": "ctrl"}
+
+
+class DoorError(Exception):
+    """A door on the storage route couldn't be opened or passed. Raised only when nothing is left open."""
 
 
 def player_keys(combo: str) -> str:
@@ -76,6 +85,10 @@ class Bot:
         self.min_free = 3        # set from --min-free: go to the safe below this many free slots
         self.bag_fails = 0       # bag checks in a row where the inventory key didn't open the bag
         self.walk_stuck = 0      # W steps in a row that didn't change the view
+        self.trip_ref = None     # on a storage trip: last position (picks the right side of the minimap)
+        self.prompt_pose = (None, None)  # where the last door/safe prompt showed (position, heading)
+        self.main_full_since = None  # when the main safe was last found full (skip it for a while)
+        self.storage_full = set()  # storage route steps whose safe had no room (this run)
         self.unsticks = 0
         self._thumb = None       # small grey copy of the last frame's upper part (stuck detection)
         self.cap = None  # capture.WindowCapture for the game window (set in main), else WindowPilot screenshots
@@ -605,44 +618,120 @@ class Bot:
         return summary
 
     async def deposit(self) -> int:
-        """Safe screen must be open. Ctrl+click every weed stack in the bag into the safe, then Esc."""
-        moved = 0
-        for attempt in range(4):  # a few passes, re-reading the bag each time
-            img, _ = await self.see("_safe")
-            if not inventory.safe_open(img):
-                print("  safe screen not open")
-                return moved
+        """Safe screen must be open. Moves ONLY weed from the bag into the safe, one stack at a time, checking
+        the bag after every click, then Esc. When a safe has no free slot, the game's ctrl+click swaps: it
+        pushes one of the safe's own items into the bag to make room (seen 2026-12-16 at a full safe: a 2x2 safe
+        box came out). So anything other than weed turning up in the bag gets undone (our stack back out,
+        their item back in) and the safe counts as full; so does a stack that just won't go in. Returns the
+        number of stacks moved; self.safe_full says whether weed was left over."""
+        moved, full = 0, False
+        img = await self.settled_safe()
+        if img is None:
+            print("  safe screen not open")
+            return 0
+        for _ in range(3):  # passes: a stack the first read missed still goes in (2026-12-16 03:10)
             weed = inventory.bag_summary(img)["weed"]
             if not weed:
                 break
-            if attempt < 2:
-                print(f"  depositing {len(weed)} weed stacks (ctrl+click)")
-                for x, y in weed:
-                    await self.click_at(x, y, mode="foreground", modifiers="transfer")
-                    moved += 1
-                    await asyncio.sleep(0.25)
-            else:
-                # ctrl+click didn't take (seen with a single bag): drag it onto an empty safe slot
-                target = inventory.safe_empty_slot(img)
-                if not target:
-                    print("  safe has no empty slot visible")
+            print(f"  depositing {len(weed)} weed stacks (ctrl+click, checking each)")
+            for x, y in weed:
+                r, img = await self._deposit_one(img, x, y)
+                if r != "ok":
+                    full = True
                     break
-                x, y = weed[0]
-                print(f"  dragging leftover stack at ({x},{y}) to safe slot {target}")
-                await self.drag_to(x, y, target[0], target[1], mode="foreground")
                 moved += 1
-                await asyncio.sleep(0.4)
+            if full:
+                break
         img, _ = await self.see("_safe_done")
         bag = inventory.bag_summary(img) if inventory.safe_open(img) else None
         left = bag["weed"] if bag else []
         print(f"  weed stacks still in bag: {len(left)}")
-        # weed that wouldn't go in and no empty slot in view: the safe is full (2026-12-15: a full safe
-        # left the bot walking to tables it couldn't harvest for 2 hours)
-        self.safe_full = bool(left) and inventory.safe_empty_slot(img) is None
+        if full or left:
+            print("  no room left in this safe for the rest of the weed")
+        self.safe_full = full or bool(left)
         self.bag_after = bag
         await self.call("press_key", keys="esc", mode="foreground")
         await asyncio.sleep(0.5)
         return moved
+
+    async def settled_safe(self):
+        """Screenshot of the open safe once its screen has finished drawing (None if it isn't open). The
+        screen fades in: a read during the fade saw 4 of 5 weed stacks and 6 items that weren't there,
+        so read until two looks in a row agree."""
+        prev = None
+        for _ in range(6):
+            img, _ = await self.see("_safe")
+            if not inventory.safe_open(img):
+                await asyncio.sleep(0.3)
+                continue
+            now = inventory.bag_summary(img)
+            if prev is not None and now == prev:
+                return img
+            prev = now
+            await asyncio.sleep(0.3)
+        img, _ = await self.see("_safe")
+        return img if inventory.safe_open(img) else None
+
+    async def _deposit_one(self, before, x, y):
+        """One weed stack from bag slot (x, y) into the open safe. ("ok" | "full", latest screenshot)."""
+        others0 = inventory.other_items(before)
+        for attempt in range(2):
+            await self.click_at(x, y, mode="foreground", modifiers="transfer")
+            await asyncio.sleep(0.4)
+            img, _ = await self.see("_safe")
+            if not inventory.safe_open(img):
+                return "full", img
+            if inventory.cannot_perform(img):  # the game itself says it didn't fit
+                print("  the game says \"Cannot perform action\": this safe is full")
+                return "full", img
+            came_out = {k: v for k, v in inventory.other_items(img).items() if k not in others0}
+            if came_out:  # a real item stays put; a tooltip or a passing glitch doesn't: look again
+                await asyncio.sleep(0.5)
+                img, _ = await self.see("_safe")
+                came_out = {k: v for k, v in inventory.other_items(img).items() if k not in others0}
+            if came_out:
+                print(f"  the safe is full: the game pushed one of its items into the bag ({len(came_out)} slots) "
+                      "to make room. Putting it back")
+                img = await self._undo_swap(before, img, came_out, others0)
+                return "full", img
+            if not inventory.weed_at(img, x, y):
+                return "ok", img
+            before = img  # the click didn't take: once more, then see whether there's room at all
+        target = inventory.safe_empty_slot(img)
+        if target is None:
+            print("  the stack didn't go in and the safe has no empty slot in view")
+            return "full", img
+        print(f"  ctrl+click didn't take: dragging the stack to safe slot {target}")
+        await self.drag_to(x, y, target[0], target[1], mode="foreground")
+        await asyncio.sleep(0.4)
+        img, _ = await self.see("_safe")
+        return ("ok" if not inventory.weed_at(img, x, y) else "full"), img
+
+    async def _undo_swap(self, before, after, came_out, others0):
+        """Undo a swap: take our weed back out of the safe (it sits where their item was), then put their
+        item back into the space that frees. Returns the latest screenshot."""
+        ours = [p for p in inventory.safe_changed_cells(before, after) if inventory.weed_at(after, *p)]
+        img = after
+        if ours:
+            await self.click_at(ours[0][0], ours[0][1], mode="foreground", modifiers="transfer")
+            await asyncio.sleep(0.4)
+            img, _ = await self.see("_safe")
+        for _ in range(2):
+            now = {k: v for k, v in inventory.other_items(img).items() if k not in others0}
+            if not now:
+                print("  put the safe's item back")
+                return img
+            x, y = now[min(now)]  # top-left cell of the item
+            await self.click_at(x, y, mode="foreground", modifiers="transfer")
+            await asyncio.sleep(0.4)
+            img, _ = await self.see("_safe")
+        now = {k: v for k, v in inventory.other_items(img).items() if k not in others0}
+        if now:
+            r, c = min(now)
+            print(f"  WARNING: couldn't put the safe's item back: it's in your bag (row {r + 1}, column {c + 1})")
+        else:
+            print("  put the safe's item back")
+        return img
 
     async def face_heading(self, target_deg: float, tries: int = 8) -> bool:
         """Turn until the HUD compass says we face target_deg (degrees east of north), closed loop."""
@@ -683,7 +772,7 @@ class Bot:
             # The outline only gives the heading up to 180 deg, and `est` drifts over many turns. The two
             # choices put us at mirrored spots on the map: pick the one nearer the grow room (we're
             # almost always in it or next to it), so a drifted estimate can't send us the wrong way.
-            home = learned.home()
+            home = self.trip_ref if self.trip_ref is not None else learned.home()
             if home is not None:
                 import math
                 def far(hh):
@@ -702,7 +791,10 @@ class Bot:
             img, d = await self.see(tag)
             h = self.heading_now(img)
             if h is not None:
-                return img, d, h, minimap.position(img, h)
+                p = minimap.position(img, h)
+                if self.trip_ref is not None and p is not None:
+                    self.trip_ref = p  # away from the grow room: our own last spot is the better reference
+                return img, d, h, p
             await self.turn(int(90 * COUNTS_PER_DEG))
         return img, d, None, None
 
@@ -717,16 +809,20 @@ class Bot:
             await self.turn(int(err * COUNTS_PER_DEG))
         return img, d, h, p
 
-    async def walk_to(self, target, tol=1.2, max_steps=30, to_safe=False) -> bool:
+    async def walk_to(self, target, tol=1.2, max_steps=30, to_safe=False, fine=False) -> bool:
         """Walk to a minimap point (east, north), re-aiming every step; sidestep when the position stops changing."""
         import math
         hist = []
         side = 0
+        last_walk = None  # (seconds held, position before): learns the walking speed
         for step in range(max_steps):
             img, d, h, p = await self.locate()
             if p is None:
                 print("  nav: can't read the minimap")
                 return False
+            if last_walk:
+                learned.add_walk_sample(last_walk[0], math.hypot(p[0] - last_walk[1][0], p[1] - last_walk[1][1]))
+                last_walk = None
             de, dn = target[0] - p[0], target[1] - p[1]
             dist = math.hypot(de, dn)
             if dist <= tol:
@@ -751,8 +847,69 @@ class Bot:
             err = ((bearing - h) + 180) % 360 - 180
             if abs(err) > 12:
                 await self.turn(int(err * COUNTS_PER_DEG))
-            await self.walk(WALK_STEP if dist > 3 else 0.25)
+            # long learned holds only out in the open: the grow room and doorways get short careful steps
+            # (first live trip: 1 s holds in the front doorway walked into the frame 9 times)
+            secs = self.walk_secs(dist, tol) if not fine and not self.in_room(p) else (WALK_STEP if dist > 3 else 0.25)
+            await self.walk(secs)
+            last_walk = (secs, p)
         return False
+
+    async def follow_path(self, pts, tol=1.2, max_steps=60) -> bool:
+        """Walk along a recorded polyline without stopping at its points (the yard route has one every 2 px:
+        stopping at each made the yard walk take 50 s). Aims at the path LOOKAHEAD px ahead, holds W for the
+        learned time to cover what's left (at most MAX_HOLD), looks again. Blocked: same detours as walk_to."""
+        import math
+        if not pts:
+            return True
+        pts = [tuple(q) for q in pts]
+        i, hist, side, last_walk = 0, [], 0, None
+        for step in range(max_steps):
+            img, d, h, p = await self.locate()
+            if p is None:
+                print("  nav: can't read the minimap")
+                return False
+            if last_walk:
+                learned.add_walk_sample(last_walk[0], math.hypot(p[0] - last_walk[1][0], p[1] - last_walk[1][1]))
+                last_walk = None
+            # skip points we're already close to (or past: the next one is nearer)
+            while i < len(pts) - 1 and (math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]) < LOOKAHEAD or
+                                        math.hypot(p[0] - pts[i + 1][0], p[1] - pts[i + 1][1]) <
+                                        math.hypot(p[0] - pts[i][0], p[1] - pts[i][1])):
+                i += 1
+            tx, ty = pts[i]
+            to_t = math.hypot(tx - p[0], ty - p[1])
+            if i == len(pts) - 1 and to_t <= tol:
+                return True
+            left = to_t + sum(math.hypot(pts[j + 1][0] - pts[j][0], pts[j + 1][1] - pts[j][1]) for j in range(i, len(pts) - 1))
+            hist.append(p)
+            if len(hist) >= 4 and math.hypot(hist[-1][0] - hist[-4][0], hist[-1][1] - hist[-4][1]) < 0.6:
+                k = "a" if (side // 2) % 2 == 0 else "d"
+                print(f"  nav: blocked at ({p[0]:.0f},{p[1]:.0f}), going around on the {k} side")
+                await self.call("hold_key", keys="s", seconds=0.5)
+                await self.call("hold_key", keys=k, seconds=1.0 + 0.5 * (side % 2) + 0.3 * (side // 2))
+                await self.call("hold_key", keys="w", seconds=0.8)
+                side += 1
+                hist.clear()
+                if side >= 6:
+                    return False
+                continue
+            err = ((math.degrees(math.atan2(tx - p[0], ty - p[1])) - h) + 180) % 360 - 180
+            if abs(err) > 12:
+                await self.turn(int(err * COUNTS_PER_DEG))
+            secs = self.walk_secs(left, tol) if not self.in_room(p) else (WALK_STEP if left > 3 else 0.25)
+            await self.walk(secs)
+            last_walk = (secs, p)
+        return False
+
+    def walk_secs(self, dist, tol=1.0):
+        """How long to hold W to cover `dist` minimap px: from the walking speed the bot learned from its own
+        steps (stops a little short rather than overshoot; looks again at least every MAX_HOLD s). Until
+        it's learned: the old fixed steps."""
+        m = learned.walk_model()
+        if m is None:
+            return WALK_STEP if dist > 3 else 0.25
+        v, slide = m
+        return max(0.12, min(MAX_HOLD, (dist - 0.5 * tol - slide) / v))
 
     def in_room(self, p) -> bool:
         box = learned.room_box()
@@ -1064,6 +1221,15 @@ class Bot:
         return False
 
     async def bank(self) -> bool:
+        # The main safe was full a moment ago: don't poke it again (a full safe makes the game swap one of
+        # its items into the bag, which then has to be put back). Only ever called with a full bag here:
+        # downtime trips stop once the main safe is full, so the house is only visited with a full bag.
+        if self.main_full_since and time.time() - self.main_full_since < MAIN_RECHECK and learned.storage_route():
+            print("  bag full, main safe full: taking the bag to the other safes")
+            if await self.storage_trip():
+                return True
+            raise SystemExit("Your safes are all full and so is your bag, so the bot stopped. "
+                             "Empty a safe, then press Start farming again.")
         print("  bag nearly full: going to the safe")
         if not await self.goto_safe():
             return False
@@ -1071,23 +1237,344 @@ class Bot:
         p = self.trail[-1] if self.trail else None
         learned.add_safe(p, self.h_ref, list(self.trail[:-1]))
         n = await self.deposit()
-        if self.safe_full and self.bag_after and self.bag_after["free"] < self.min_free:
-            print("  safe looks full: opening it again to make sure")
-            if await self.open_safe_here():
-                n += await self.deposit()
         print(f"  deposited ({n} clicks)")
+        self.main_full_since = time.time() if self.safe_full else None
         if self.safe_full:
             print("  safe is full: no room for the rest of the weed")
+            if learned.storage_route():
+                # the player's rule: walk to the house only with a FULL bag, not every few harvests
+                if self.bag_after and self.bag_after["free"] >= STORAGE_MIN_FREE:
+                    print(f"  main safe full: farming on until the bag is full ({self.bag_after['free']} slots free)")
+                    return True
+                if await self.storage_trip():
+                    return True
+                raise SystemExit("Your safes are all full and so is your bag, so the bot stopped. "
+                                 "Empty a safe, then press Start farming again.")
             if self.bag_after and self.bag_after["free"] < self.min_free:
-                raise SystemExit("Your safe is full and so is your bag, so the bot stopped. "
-                                 "Empty the safe, then press Start farming again.")
+                raise SystemExit("Your safe is full and so is your bag, so the bot stopped. Empty the safe, "
+                                 "or show the bot the way to your other safes (Base tab), then press Start "
+                                 "farming again.")
         if getattr(self, "tilt_owed", False):
             self.tilt_owed = False
             await self.tilt(SAFE_TILT)
         return True
 
 
+    # ------------------------------------------------------------------ storage safes behind doors
+    # The player records the way once (tools/record_walk.py + tools/learn_walk.py). Hard rule from the
+    # player: every door the bot opens gets closed right after it passes, because raiders can walk into
+    # (and steal from) any room whose door is left open. So the interact key is only ever pressed right
+    # after reading the door's state on screen, and the bot never moves on until it reads the door shut.
+    DOOR_WAIT = 3.0       # s for a door's prompt to flip after pressing (it lags a frame or two)
+    PROMPT_SETTLE = 0.15  # s to wait for the prompt to show after turning
+
+    async def press_interact(self, tag):
+        """The interact key for doors and safes (press_e is for harvests: its frames count harvests)."""
+        img, _ = await self.see(tag)
+        if inventory.safe_open(img):
+            raise RuntimeError("refusing to press the interact key: a safe screen is open (it would Take All)")
+        await self.call("press_key", keys="interact", mode="foreground")
+
+    async def read_prompt(self, tag="_door"):
+        img, _ = await self.see(tag)
+        return img, prompt.read(img)
+
+    async def find_prompt(self, heads, facing, tag="_door"):
+        """Face `facing` and look for the prompt of one of `heads`; if it isn't there, look a little to each
+        side, then inch closer (prompts only show within about an arm's length: in the first live test the
+        bot stopped just short every time and one small step forward found it). (header, button) or None."""
+        wide = (0, 12, -12, 25, -25, 40, -40, 55, -55)  # first live trip: the front door was 40 deg off
+        for step in range(6):
+            for off in (wide if step in (0, 3) else (0, 12, -12)):
+                _, _, h, p = await self.face(facing + off)
+                for _ in range(2):  # the prompt can take a frame to show once we stop turning
+                    img, (head, btn) = await self.read_prompt(tag)
+                    if head in heads and btn:
+                        self.prompt_pose = (p, h)  # where it showed: learned for next time
+                        return head, btn
+                    await asyncio.sleep(self.PROMPT_SETTLE)
+            await self.face(facing)
+            await self.walk(0.2)
+        return None
+
+    async def wait_door(self, want_btn, secs=None):
+        """Wait for the door prompt to show `want_btn` ("open" = the door is shut, "close" = it's open)."""
+        t_end = time.time() + (secs or self.DOOR_WAIT)
+        while time.time() < t_end:
+            img, (head, btn) = await self.read_prompt()
+            if head == "door" and btn == want_btn:
+                return True
+            await asyncio.sleep(0.2)
+        return False
+
+    async def set_door(self, want, facing, tries=4, key=None) -> bool:
+        """Get the door in front of us to `want` ("open" / "shut") and confirm it on screen. Presses the key
+        only right after reading that the door is in the other state, so it can't toggle the wrong way."""
+        for _ in range(tries):
+            seen = await self.find_prompt(("door",), facing)
+            if seen is None:
+                continue
+            if key:
+                learned.add_prompt_spot(key, *self.prompt_pose)
+            state = "shut" if seen[1] == "open" else "open"
+            if state == want:
+                return True
+            if want == "open":
+                hotkey.door_open.set()  # from the first press on, a stop waits until we've closed it
+            print(f"  door: {'opening' if want == 'open' else 'closing'} it ({KEYMAP['interact'].upper()})")
+            await self.press_interact("_door")
+            if await self.wait_door("close" if want == "open" else "open"):
+                return True
+        return False
+
+    async def ensure_shut(self, facings, minutes=3.0, key=None):
+        """Close the door we came through and see it shut. Keeps at it for a few minutes (an open door lets
+        raiders in), then stops the bot with a clear message rather than walking away."""
+        t_end, n = time.time() + minutes * 60, 0
+        while time.time() < t_end:
+            for f in facings:
+                if await self.set_door("shut", f, tries=2, key=key):
+                    hotkey.door_open.clear()
+                    print("  door: shut (checked on screen)")
+                    return
+            n += 1
+            print(f"  door: can't confirm it's shut yet ({n}x), trying again")
+            await self.call("hold_key", keys="s", seconds=0.3)
+        hotkey.door_open.clear()
+        raise SystemExit("A door the bot went through might still be OPEN: it couldn't see it shut. "
+                         "Go close it in the game now. Then check the door spots in your recorded walk.")
+
+    async def cross_door(self, door, forward=True, key=None):
+        """Open the door, walk through, close it behind us and check it's shut. DoorError (nothing left
+        open) if it can't be opened or passed. `key` (e.g. "door3") names it for the learned prompt spots:
+        where the DOOR prompt actually showed on each side, so the bot goes straight there next time."""
+        ra, rb = (door["a"], door["b"]) if forward else (door["b"], door["a"])  # where the player walked
+        ka, kb = (None, None) if key is None else ((key + "a", key + "b") if forward else (key + "b", key + "a"))
+        a = (ka and learned.prompt_spot(ka)) or ra  # where the prompt showed last time
+        b = (kb and learned.prompt_spot(kb)) or rb
+        if hotkey.stopping.is_set():
+            raise SystemExit("stopping")
+        await self.walk_to(a[:2], tol=0.6, max_steps=25)
+        await self.level_camera()  # aim level at every door, whatever moved the camera on the way
+        t0 = time.time()
+        if not await self.set_door("open", a[2], key=ka):
+            if hotkey.door_open.is_set():  # we pressed at least once: make sure it's shut before giving up
+                await self.ensure_shut([a[2]], key=ka)
+            raise DoorError(f"couldn't open the door at ({a[0]:.0f},{a[1]:.0f})")
+        hotkey.door_open.set()
+        t1 = time.time()
+        print(f"  door: open, walking through to ({b[0]:.0f},{b[1]:.0f})")
+        # through the doorway on the player's own line, in short steps (re-aiming every step)
+        if tuple(a[:2]) != tuple(ra[:2]):
+            await self.walk_to(ra[:2], tol=0.8, max_steps=8, fine=True)  # in front of the doorway first
+        through = await self.walk_to(rb[:2], tol=0.8, max_steps=20, fine=True)
+        if not through:  # not on the spot, but maybe through all the same (first live trip: 0.9 px off)
+            import math
+            _, _, _, p = await self.locate()
+            through = p is not None and math.hypot(p[0] - rb[0], p[1] - rb[1]) < math.hypot(p[0] - ra[0], p[1] - ra[1])
+        if through and tuple(b[:2]) != tuple(rb[:2]):
+            await self.walk_to(b[:2], tol=0.6, max_steps=6, fine=True)
+        if not through:
+            print("  door: couldn't get through, closing it again from here")
+            await self.ensure_shut([b[2], a[2]])
+            raise DoorError(f"couldn't get through the door at ({a[0]:.0f},{a[1]:.0f})")
+        t2 = time.time()
+        await self.ensure_shut([b[2], a[2]], key=kb)
+        print(f"  door timing: opened {t1 - t0:.1f}s, through {t2 - t1:.1f}s, closed+checked {time.time() - t2:.1f}s "
+              f"(open for {time.time() - t1:.1f}s)")
+
+    def where_on_route(self, route, p):
+        """How far along the route we are: k = number of steps already behind us (doors among them are
+        between us and the grow room). From the nearest route point: a walk point or safe at step i -> i,
+        a door's open side -> i (not through it), its far side -> i + 1."""
+        import math
+        best = None
+        for i, st in enumerate(route):
+            if "walk" in st:
+                cands = [(st["walk"], i)]
+            elif "safe" in st:
+                cands = [(st["safe"]["pos"], i)]
+            else:
+                cands = [(st["door"]["a"][:2], i), (st["door"]["b"][:2], i + 1)]
+            for q, k in cands:
+                d = math.hypot(p[0] - q[0], p[1] - q[1])
+                if best is None or d < best[0]:
+                    best = (d, k)
+        return best[1] if best else 0
+
+    async def go_home(self) -> bool:
+        """Back to the grow room along the storage route from wherever we are on it, through every door
+        between here and there (each closed behind us and checked). True when back."""
+        route = learned.storage_route()
+        if not route:
+            return False
+        await self.face_heading(0)  # compass N in view: the first position can't be the mirrored one
+        _, _, _, p = await self.locate()
+        if p is None:
+            return False
+        k = self.where_on_route(route, p)
+        self.trip_ref = p
+        await self.level_camera()
+        # Right by a door its two sides are only a few px apart on the minimap (2026-12-16: inside the
+        # house, read as just outside). So with a door close by, first try it as if we're on its far side:
+        # that only does anything if its DOOR prompt is in view from there. If it fails, we weren't.
+        near = self.door_near(route, p)
+        if near is not None and k <= near:
+            try:
+                print(f"  route: right by a door: trying it from the far side first")
+                await self.cross_door(route[near]["door"], forward=False, key=f"door{near}")
+            except DoorError:
+                pass  # nothing was opened: we're on the near side
+            k = near
+        if not any("door" in st for st in route[:k]):
+            self.trip_ref = None
+            return await self.return_home()  # no door in between: straight back
+        print(f"  route: on the storage route (step {k}), going back through the doors")
+        try:
+            i = k - 1
+            while i >= 0:
+                st = route[i]
+                if "door" in st:
+                    await self.cross_door(st["door"], forward=False, key=f"door{i}")
+                    i -= 1
+                elif "walk" in st:
+                    j = i
+                    while j - 1 >= 0 and "walk" in route[j - 1]:
+                        j -= 1
+                    await self.follow_path([route[q]["walk"] for q in range(i, j - 1, -1)])
+                    i = j - 1
+                else:
+                    i -= 1
+        except DoorError as e:
+            raise SystemExit(f"The bot couldn't get back through a door ({e}). Every door it opened is shut. "
+                             "Walk your character back to the grow room, then press Start farming again.")
+        finally:
+            self.trip_ref = None
+        return await self.return_home()
+
+    @staticmethod
+    def door_near(route, p, radius=4.0):
+        """Index of a door step whose either side is within `radius` px of p (the nearest), or None."""
+        import math
+        best = None
+        for i, st in enumerate(route):
+            if "door" in st:
+                for q in (st["door"]["a"], st["door"]["b"]):
+                    d = math.hypot(p[0] - q[0], p[1] - q[1])
+                    if d <= radius and (best is None or d < best[0]):
+                        best = (d, i)
+        return best[1] if best else None
+
+    @staticmethod
+    def skippable(route, i, eps=0.8):
+        """Walk point i lies within eps px of the straight line between its neighbours."""
+        import math
+        (x0, y0), (x1, y1), (x2, y2) = route[i - 1]["walk"], route[i]["walk"], route[i + 1]["walk"]
+        dx, dy = x2 - x0, y2 - y0
+        n = math.hypot(dx, dy)
+        return n > 0 and abs(dy * (x1 - x0) - dx * (y1 - y0)) / n <= eps
+
+    async def store_at(self, sf, key=None) -> str:
+        """Open one storage safe and put the weed in: "empty" (no weed left in the bag), "full" (no room
+        in this safe) or "missed" (couldn't open it)."""
+        spot = (key and learned.prompt_spot(key)) or (*sf["pos"], sf["facing"])
+        await self.walk_to(spot[:2], tol=0.6, max_steps=15)
+        await self.level_camera()
+        seen = await self.find_prompt(prompt.SAFES, spot[2], tag="_safe_prompt")
+        if seen and key:
+            learned.add_prompt_spot(key, *self.prompt_pose)
+        if seen is None or seen[1] != "open":
+            print(f"  storage: no safe prompt at ({sf['pos'][0]:.0f},{sf['pos'][1]:.0f})")
+            return "missed"
+        await self.press_interact("_open_safe")
+        for _ in range(8):
+            img, _ = await self.see("_open_safe")
+            if inventory.safe_open(img):
+                break
+            await asyncio.sleep(0.25)
+        else:
+            print("  storage: the safe screen didn't open")
+            return "missed"
+        kind = inventory.safe_kind(img).replace("_", " ")
+        n = await self.deposit()
+        left = self.bag_after["weed"] if self.bag_after else None
+        print(f"  storage: {n} clicks into the {kind}, {len(left) if left is not None else '?'} weed stacks left")
+        if left == []:
+            return "empty"
+        return "full"
+
+    async def storage_trip(self, first_door_only=False) -> bool:
+        """The main safe is full: take the bag along the recorded route to the other safes, then come back
+        the same way, closing every door behind us. True if the bag's weed all went into a safe."""
+        route = learned.storage_route()
+        if not any("safe" in st for st in route):
+            return False
+        print("  storage: main safe full, taking the bag to the other safes")
+        _, _, _, p = await self.locate()
+        self.trip_ref = p if p is not None else learned.home()
+        await self.level_camera()  # the player wants the aim level the whole trip (no sky, no floor)
+        back, stored, failed = [], False, None
+        t_trip = time.time()
+        lap = lambda what: print(f"  trip timing: {what} at {time.time() - t_trip:.0f}s")  # noqa: E731
+        try:
+            for i, st in enumerate(route):
+                if "walk" in st:
+                    if i > 0 and "walk" in route[i - 1]:
+                        continue  # part of a path already walked below
+                    j = i
+                    while j + 1 < len(route) and "walk" in route[j + 1]:
+                        j += 1
+                    await self.follow_path([route[q]["walk"] for q in range(i, j + 1)])
+                    back.append(st)
+                elif "door" in st:
+                    lap("at a door")
+                    await self.cross_door(st["door"], forward=True, key=f"door{i}")
+                    lap("through it, shut behind")
+                    back.append({"door": st["door"], "key": f"door{i}"})
+                    if first_door_only:
+                        break
+                elif "safe" in st and i not in self.storage_full:
+                    lap(f"at the {st['safe']['kind'].replace('_', ' ')}")
+                    r = await self.store_at(st["safe"], key=f"safe{i}")
+                    lap(f"done with it ({r})")
+                    back.append({"walk": st["safe"]["pos"]})
+                    if r == "empty":
+                        stored = True
+                        break
+                    if r == "full":
+                        self.storage_full.add(i)
+        except DoorError as e:
+            failed = str(e)
+            print(f"  storage: {e}; going back")
+        await self.go_home()  # from wherever we actually are: back through every door between us and home
+        await self.return_home()
+        lap("back in the grow room")
+        await self.level_camera()
+        self.safe_full = True  # the main safe is still full: no downtime trips to it
+        if failed is None and not stored and not first_door_only:
+            print("  storage: every safe on the route is full")
+        return stored
+
+
 BOT = None  # set in main so the timing report prints however the run ends
+
+
+def keep_game_focused(game_hwnd):
+    """WindowPilot brings the game to the front for each action and then gives the focus back to the window
+    that had it. If that's another window (a browser, the app, a stale taskbar tab), the game flips in and
+    out of focus between actions and mouse turns get lost (2026-12-16: a whole start where the camera never
+    turned). Marking that window "WindowPilot.NoRestore" lets the game keep the focus once the bot acts."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        u.GetForegroundWindow.restype = wintypes.HWND
+        u.SetPropW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.HANDLE]
+        fg = u.GetForegroundWindow()
+        if fg and int(fg) != game_hwnd:
+            u.SetPropW(fg, "WindowPilot.NoRestore", 1)
+    except Exception as e:
+        print("  couldn't keep the game focused:", e)
 
 
 def clean_runs(log_dir):
@@ -1128,6 +1615,8 @@ async def main(a):
                     raise SystemExit("selected the wrong window, stopping before any input")
                 import re as _re
                 m = _re.search(r"hwnd (\d+)", txt)
+                if m:
+                    keep_game_focused(int(m[1]))
                 if m and not a.no_direct_capture:
                     try:
                         import capture
@@ -1166,6 +1655,18 @@ async def main(a):
 
                 await bot.calibrate_sensitivity()  # every player's mouse sensitivity is different
                 await bot.level_camera()  # a stopped run can leave the camera tilted
+                if learned.storage_route():  # started out on the storage route (a stopped trip): home first
+                    _, _, _, p0 = await bot.locate()
+                    if p0 is not None and not bot.in_room(p0):
+                        await bot.go_home()
+                if a.door_test:     # test: through the first door on the storage route and back
+                    print("door test:", await bot.storage_trip(first_door_only=True))
+                    return
+                if a.storage_now:   # test: one storage trip now (doesn't need the main safe to be full)
+                    safes = [i for i, st in enumerate(learned.storage_route()) if "safe" in st]
+                    bot.storage_full = set(safes[:a.skip_safes])  # test the farther safes
+                    print("storage trip:", await bot.storage_trip())
+                    return
                 # flip_radius=0: here a misread heading also mirrors the position far away, so "same spot,
                 # opposite facing" is the table across the aisle, not a misread
                 sched = schedule.Schedule.load(SCHED_PATH, prior_grow_s=35 * 60, retry_max_s=240, flip_radius=0.0)
@@ -1212,12 +1713,14 @@ async def main(a):
                         # Bag check every --bag-every harvests, or earlier if the bag could be close to full
                         # (assumes the worst seen so far: 2 stacks per harvest).
                         worst_free = None if last_free is None else last_free - 2 * since_check
-                        if since_check >= a.bag_every or worst_free is None or worst_free < a.min_free:
+                        # main safe full: the next safe is in the house, so wait for a FULL bag
+                        need = STORAGE_MIN_FREE if bot.main_full_since and learned.storage_route() else a.min_free
+                        if since_check >= a.bag_every or worst_free is None or worst_free < need:
                             bag = await bot.check_bag()
                             print(f"  bag: {bag}")
                             since_check = 0
                             last_free = bag["free"] if bag else None
-                            if bag and bag["free"] < a.min_free:
+                            if bag and bag["free"] < need:
                                 if not await bot.bank():
                                     print("  couldn't reach the safe; stopping so nothing gets wasted")
                                     return
@@ -1330,6 +1833,9 @@ if __name__ == "__main__":
     ap.add_argument("--deposit-only", action="store_true", help="test: safe already open, deposit and close")
     ap.add_argument("--bank-now", action="store_true", help="test: walk to the safe and deposit now")
     ap.add_argument("--check-bag", action="store_true", help="test: open bag, read it, close")
+    ap.add_argument("--door-test", action="store_true", help="test: through the first door of the storage route and back")
+    ap.add_argument("--storage-now", action="store_true", help="test: one trip to the storage safes now")
+    ap.add_argument("--skip-safes", type=int, default=0, help="with --storage-now: pretend the first N safes are full")
     ap.add_argument("--fast-harvest", action="store_true", help="move on as soon as the harvest is done (not yet verified)")
     ap.add_argument("--tour-every", type=float, default=300, help="seconds between table tours when idle")
     ap.add_argument("--no-idle-bank", action="store_true", help="don't deposit into the safe during downtime")

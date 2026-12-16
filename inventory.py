@@ -25,9 +25,27 @@ def _present(img, tpl, region, thresh=0.8) -> bool:
     return cv2.minMaxLoc(cv2.matchTemplate(roi, tpl, cv2.TM_CCOEFF_NORMED))[1] >= thresh
 
 
+SAFE_HEADERS = {  # header of the safe panel, top left of the safe screen (grey text crops)
+    "large_safe": cv2.cvtColor(SAFE_HEADER, cv2.COLOR_BGR2GRAY),
+    "small_safe": cv2.imread(os.path.join(HERE, "templates", "safe_header_small.png"), cv2.IMREAD_GRAYSCALE),
+    "medium_safe": cv2.imread(os.path.join(HERE, "templates", "safe_header_medium.png"), cv2.IMREAD_GRAYSCALE),
+}
+
+
+def safe_kind(img):
+    """Which safe's screen is open ("small_safe", "medium_safe", "large_safe"), or None."""
+    g = cv2.cvtColor(img[100:145, 430:610], cv2.COLOR_BGR2GRAY)
+    best, best_s = None, 0.8
+    for k, t in SAFE_HEADERS.items():
+        s = cv2.minMaxLoc(cv2.matchTemplate(g, t, cv2.TM_CCOEFF_NORMED))[1]
+        if s >= best_s:
+            best, best_s = k, s
+    return best
+
+
 def safe_open(img) -> bool:
-    """The LARGE SAFE panel is showing."""
-    return _present(img, SAFE_HEADER, (430, 100, 560, 145))
+    """A safe's panel is showing (small, medium or large). While it is, E means TAKE ALL."""
+    return safe_kind(img) is not None
 
 
 def bag_open(img) -> bool:
@@ -76,15 +94,103 @@ def bag_summary(img) -> dict:
 SAFE_X0 = 481  # safe grid: same pitch/rows as the bag, first slot centre (481, 170)
 
 
+def safe_cell(r, c):
+    """Centre (x, y) of the safe grid cell at row r, column c."""
+    return SAFE_X0 + PITCH * c, BAG_Y0 + PITCH * r
+
+
+def safe_cell_empty(img, x, y) -> bool:
+    """An empty safe slot is flat dark grey. Big items fill several cells with a flat COLOURED tile (yellow,
+    purple, green), which the old texture-only test took for empty (measured: empty std 1, saturation
+    12-19; item tiles saturation >= 47)."""
+    roi = img[y - 22:y + 22, x - 22:x + 22]
+    hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
+    return float(cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).std()) < 8 and hsv[..., 1].mean() < 35 and hsv[..., 2].mean() < 75
+
+
 def safe_empty_slot(img):
     """Centre (x, y) of the first empty slot in the open safe's visible grid, or None."""
-    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     for r in range(ROWS):
         for c in range(COLS):
-            x, y = SAFE_X0 + PITCH * c, BAG_Y0 + PITCH * r
-            if float(g[y - 22:y + 22, x - 22:x + 22].std()) < 15:
+            x, y = safe_cell(r, c)
+            if safe_cell_empty(img, x, y):
                 return (x, y)
     return None
+
+
+def safe_changed_cells(before, after, thresh=15.0):
+    """Safe grid cells whose picture changed between two screenshots (not counting cells under a tooltip)."""
+    a, b = cv2.cvtColor(before, cv2.COLOR_BGR2GRAY), cv2.cvtColor(after, cv2.COLOR_BGR2GRAY)
+    boxes = overlay_boxes(before) + overlay_boxes(after)
+    out = []
+    for r in range(ROWS):
+        for c in range(COLS):
+            x, y = safe_cell(r, c)
+            if _covered(boxes, x, y):
+                continue
+            if float(cv2.absdiff(a[y - 22:y + 22, x - 22:x + 22], b[y - 22:y + 22, x - 22:x + 22]).mean()) > thresh:
+                out.append((x, y))
+    return out
+
+
+def weed_at(img, x, y) -> bool:
+    """A weed stack in the slot centred at (x, y) (bag or safe)."""
+    g = cv2.cvtColor(img[y - 28:y + 28, x - 28:x + 28], cv2.COLOR_BGR2GRAY)
+    return cv2.minMaxLoc(cv2.matchTemplate(g, WEED, cv2.TM_CCOEFF_NORMED))[1] >= 0.8
+
+
+TOOLTIP_SPLIT = cv2.imread(os.path.join(HERE, "templates", "tooltip_split.png"), cv2.IMREAD_GRAYSCALE)
+TOAST_CANNOT = cv2.imread(os.path.join(HERE, "templates", "toast_cannot.png"), cv2.IMREAD_GRAYSCALE)
+
+
+def tooltip_box(img):
+    """(x0, y0, x1, y1) of the item tooltip ("HARVEST BAG ... PRICE ... SPLIT") the game draws under the
+    mouse, or None. It covers bag/safe cells and read as 4-6 items that weren't there (2026-12-16: a false
+    "safe full" at 03:10 and a false "swap" at 08:55). Found by its SPLIT line: >= 0.84 with a tooltip,
+    <= 0.50 without."""
+    g = cv2.cvtColor(img[100:690, 430:1200], cv2.COLOR_BGR2GRAY)
+    _, s, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(g, TOOLTIP_SPLIT, cv2.TM_CCOEFF_NORMED))
+    if s < 0.75:
+        return None
+    sx, sy = x + 430, y + 100
+    return sx - 150, sy - 140, sx + 200, sy + 35
+
+
+def _toast(img):
+    g = cv2.cvtColor(img[560:700, 440:1000], cv2.COLOR_BGR2GRAY)
+    _, s, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(g, TOAST_CANNOT, cv2.TM_CCOEFF_NORMED))
+    return s, (x + 440, y + 560)
+
+
+def cannot_perform(img) -> bool:
+    """The game's "Cannot perform action" message: a ctrl+click didn't go through (the safe is full).
+    1.00 while it shows, <= 0.47 otherwise."""
+    return _toast(img)[0] >= 0.8
+
+
+def overlay_boxes(img):
+    """Boxes the game draws over the bag and safe: the item tooltip and the "Cannot perform action"
+    message (its box reaches into the bag's bottom-left slot). Cells under them can't be read."""
+    out = []
+    tb = tooltip_box(img)
+    if tb:
+        out.append(tb)
+    s, (x, y) = _toast(img)
+    if s >= 0.6:  # also while it fades out
+        out.append((x - 80, y - 25, x + 260, y + 40))
+    return out
+
+
+def _covered(boxes, x, y):
+    return any(b[0] - 28 <= x <= b[2] + 28 and b[1] - 28 <= y <= b[3] + 28 for b in boxes)
+
+
+def other_items(img):
+    """Bag cells holding something that isn't weed: {(row, col): (x, y)}. Cells under the tooltip don't
+    count (can't see what's there)."""
+    boxes = overlay_boxes(img)
+    return {(r, c): (x, y) for r, c, x, y, state, weed in bag_slots(img)
+            if state == "item" and not weed and not _covered(boxes, x, y)}
 
 
 # ---- safe door (world object, no icon): multi-scale match of door templates cut from screenshots
