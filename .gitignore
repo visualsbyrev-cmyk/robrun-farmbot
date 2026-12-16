@@ -15,3 +15,4 @@ schedule.json
 schedule.json.tmp
 tests/fixtures/frames/
 __pycache__/
+!docs/img/og.jpg
