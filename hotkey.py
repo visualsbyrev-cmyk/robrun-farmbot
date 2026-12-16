@@ -4,7 +4,8 @@
   Pause/Break  pause / resume: the bot finishes its current action, then waits until pressed again
 
 The app (app.py) controls the bot the same way through a small file named in ROBRUN_CONTROL:
-it writes "pause", "run" or "stop" into it.
+it writes "pause", "run" or "stop" into it. If the app itself ends (closed, or End task), the bot
+stops too (apppid.py), so it never keeps farming with no window to stop it.
 
 WindowPilot's hold_key/look actions are timed, so nothing stays held after a stop or pause.
 """
@@ -12,6 +13,8 @@ import ctypes
 import os
 import threading
 import time
+
+from apppid import app_gone
 
 VK_F8, VK_PAUSE = 0x77, 0x13
 paused = threading.Event()  # set = paused
@@ -30,7 +33,7 @@ def start(on_stop=None):
         ctl = os.environ.get("ROBRUN_CONTROL")
         ctl_seen = None
         while True:
-            stop_why = "F8 pressed" if down(VK_F8) else None
+            stop_why = "F8 pressed" if down(VK_F8) else ("The app was closed" if app_gone() else None)
             if ctl:
                 try:
                     cmd = open(ctl, encoding="utf-8").read().strip()

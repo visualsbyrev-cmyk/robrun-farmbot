@@ -22,6 +22,9 @@ import tkinter.font as tkfont
 import urllib.request
 from ctypes import wintypes
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from apppid import app_gone  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.environ.get("ROBRUN_APP", "http://127.0.0.1:47840")
 TOKEN = os.environ.get("ROBRUN_TOKEN", "")
@@ -262,6 +265,8 @@ def main():
     cv.bind("<ButtonRelease-1>", release)
 
     def tick():
+        if app_gone():  # the app was closed or ended in Task Manager: go with it, at once
+            os._exit(0)
         try:
             s = state["s"]
             mv = moving()
@@ -271,7 +276,7 @@ def main():
                 drag["mode"] = mv
             gr = game_rect(any_window=mv)
             drag["gr"] = gr
-            if gr is None:
+            if gr is None or state["fail"] >= 2:  # no game in front, or the app stopped answering
                 if shown["v"]:
                     u.ShowWindow(hwnd, 0)
                     shown["v"] = False

@@ -130,7 +130,7 @@ class Bot:
             if self.running():
                 return False, "The bot is already running."
             open(CONTROL, "w").write("run")
-            env = dict(os.environ, PYTHONUNBUFFERED="1", ROBRUN_CONTROL=CONTROL)
+            env = dict(os.environ, PYTHONUNBUFFERED="1", ROBRUN_CONTROL=CONTROL, ROBRUN_APP_PID=str(os.getpid()))
             out, err = open(LOG, "w", encoding="utf-8"), open(ERR, "w", encoding="utf-8")
             self.proc = subprocess.Popen([PY, os.path.join(HERE, "run.py")] + bot_args(load_settings(), extra),
                                          cwd=HERE, env=env, stdout=out, stderr=err,
@@ -171,7 +171,7 @@ class Overlay:
         self.cfg = cfg
         if cfg and self.url:
             pyw = PY.replace("python.exe", "pythonw.exe")
-            env = dict(os.environ, ROBRUN_APP=self.url, ROBRUN_TOKEN=TOKEN)
+            env = dict(os.environ, ROBRUN_APP=self.url, ROBRUN_TOKEN=TOKEN, ROBRUN_APP_PID=str(os.getpid()))
             self.proc = subprocess.Popen([pyw if os.path.exists(pyw) else PY, os.path.join(HERE, "overlay.py"),
                                           s["overlay_pos"]], cwd=HERE, env=env,
                                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
