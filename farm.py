@@ -9,6 +9,7 @@ Stop: F8 (anywhere, even in game); pause/resume: Pause/Break; Ctrl+C here, or Ct
 import argparse
 import asyncio
 import os
+import threading
 import time
 
 import cv2
@@ -20,6 +21,7 @@ import hotkey
 import inventory
 import learned
 import minimap
+import runfiles
 import schedule
 from farm_bot import TOKEN, WP_URL, compass_heading, decode, detect, find_lamps, fmt, harvest_bar, HARVEST_BAR_MIN
 
@@ -56,6 +58,7 @@ class Bot:
     def __init__(self, s, log_dir):
         self.s = s
         self.log_dir = log_dir
+        self.frames = runfiles.FrameKeeper()  # keeps only the newest everyday frames
         self.n = 0
         self.times = {}  # name -> [ms, ...] for the timing report
         self.gain = COUNTS_PER_PX  # mouse counts per px of icon offset, learned while turning
@@ -136,7 +139,9 @@ class Bot:
         self._thumb = thumb
         self.n += 1
         t0 = time.perf_counter()
-        cv2.imwrite(os.path.join(self.log_dir, f"{self.n:05d}{tag}.jpg"), img)
+        path = os.path.join(self.log_dir, f"{self.n:05d}{tag}.jpg")
+        cv2.imwrite(path, img)
+        self.frames.saved(path)
         self._t("save_frame", t0)
         t0 = time.perf_counter()
         p = self.position_quick(img)
@@ -1085,10 +1090,21 @@ class Bot:
 BOT = None  # set in main so the timing report prints however the run ends
 
 
+def clean_runs(log_dir):
+    """Only the newest runfiles.KEEP_RUNS run folders stay (a 6-hour run saved 11 GB of screenshots)."""
+    try:
+        n, freed = runfiles.prune_runs(os.path.dirname(log_dir), current=log_dir)
+        if n or freed > 50e6:
+            print(f"cleaned up old screenshots: {n} old run folders deleted, {freed / 1e9:.1f} GB freed")
+    except Exception as e:  # never let cleanup stop the farming
+        print("couldn't clean up old runs:", e)
+
+
 async def main(a):
     hotkey.start(lambda: BOT and BOT.times and BOT.timing_report())
     log_dir = os.path.join(HERE, "runs", time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(log_dir, exist_ok=True)
+    threading.Thread(target=clean_runs, args=(log_dir,), daemon=True).start()
     async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {TOKEN}"}, timeout=60) as hc:
         async with streamable_http_client(WP_URL, http_client=hc) as st:
             async with ClientSession(st[0], st[1]) as s:

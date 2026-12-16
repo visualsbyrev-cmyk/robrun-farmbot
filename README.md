@@ -183,6 +183,8 @@ Useful options: `--bag-every 10` (bag check every N harvests; earlier if it coul
 Tests: `--goto ready` (walk to a ready table, no E), `--check-bag`, `--bank-now`, `--patrol` (one tour).
 
 Every run saves its frames to `runs\<time>\` and writes `timing.txt` there, which helps when something goes wrong.
+To keep your disk from filling up (a 6-hour run used to save 11 GB), only the 3 newest runs are kept,
+and in each only the last ~30 minutes of everyday screenshots. Every harvest, bag check and safe visit is kept.
 
 ## Files
 
@@ -192,6 +194,7 @@ Every run saves its frames to `runs\<time>\` and writes `timing.txt` there, whic
 | `overlay.py` | The in-game strip (click-through, never takes focus; not in the bot's screenshots) |
 | `ocr.ps1` | Reads the safe's $ value with Windows' built-in OCR |
 | `schedule.py` | The harvest timetable: spots, regrow time, due times, route order (`schedule.json` = your data) |
+| `runfiles.py` | Keeps `runs\` small: the newest 3 runs, recent everyday screenshots, every event screenshot |
 | `capture.py` | Fast in-process screenshots of the game window |
 | `tests/`, `sim/`, `tools/` | Tests, grow-room simulator, live experiments and measurements |
 | `install.bat` / `start.bat` / `run.py` | One-click setup, console start, and the launcher that starts the WindowPilot engine |

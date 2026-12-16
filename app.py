@@ -20,6 +20,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import runfiles
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUNS = os.path.join(HERE, "runs")
 LOG = os.path.join(RUNS, "live.log")
@@ -270,7 +272,7 @@ def status():
         doing = s
         break
     last_h = re.findall(r"\[(\d\d:\d\d):\d\d\][^\n]*\n\s*>>> harvest", log)
-    safe_frames = sorted(glob.glob(os.path.join(RUNS, "*", "*_safe_done.jpg")), key=os.path.getmtime)
+    safe_frames = safe_frames_saved()
     import importlib
     import learned
     importlib.reload(learned)  # re-read learned.json (the bot updates it while farming)
@@ -287,7 +289,7 @@ def status():
         "schedule": schedule_info(),
         "per_hour": round(harvests / (time.time() - BOT.started) * 3600, 1)
         if running and BOT.started and time.time() - BOT.started > 900 else None,
-        "safe_seen": time.strftime("%H:%M", time.localtime(os.path.getmtime(safe_frames[-1]))) if safe_frames else None,
+        "safe_seen": taken_at(safe_frames[-1]) if safe_frames else None,
         "learned": lrn,
         "settings": load_settings(), "defaults": DEFAULTS,
         "update": {k: UPDATE[k] for k in ("current", "latest", "available", "notes", "page", "state",
@@ -355,11 +357,32 @@ def teach_safe():
     return True, "Safe saved. The bot will walk straight to it."
 
 
+def taken_at(f):
+    """HH:MM a saved screenshot was taken (None if it's gone)."""
+    try:
+        return time.strftime("%H:%M", time.localtime(os.path.getmtime(f)))
+    except OSError:
+        return None
+
+
+def safe_frames_saved():
+    """Screenshots of the open safe, oldest first. The bot deletes old runs while the app is reading them,
+    so a file can vanish between listing and looking at it."""
+    found = []
+    for f in glob.glob(os.path.join(RUNS, "*", "*_safe_done.jpg")):
+        try:
+            found.append((os.path.getmtime(f), f))
+        except OSError:
+            pass
+    return [f for _, f in sorted(found)]
+
+
 def latest_frame():
     dirs = sorted(d for d in glob.glob(os.path.join(RUNS, "2*")) if os.path.isdir(d))
     if not dirs:
         return None
-    fs = sorted(glob.glob(os.path.join(dirs[-1], "*.jpg")))
+    # by frame number: past 99999 the names get a 6th digit and sort wrong as text
+    fs = sorted(glob.glob(os.path.join(dirs[-1], "*.jpg")), key=lambda f: runfiles.frame_number(os.path.basename(f)))
     for f in reversed(fs[-3:]):  # newest may still be being written
         try:
             if os.path.getsize(f) > 1000:
@@ -371,7 +394,7 @@ def latest_frame():
 
 def safe_crop():
     """The LARGE SAFE header (with its $ value) from the last time the bot had the safe open."""
-    fs = sorted(glob.glob(os.path.join(RUNS, "*", "*_safe_done.jpg")), key=os.path.getmtime)
+    fs = safe_frames_saved()
     if not fs:
         return None
     import cv2
@@ -420,7 +443,7 @@ def _ocr_value(img, scale):
 
 def safe_value():
     """$ value of the safe from the last time the bot had it open (None = not read yet / unsure)."""
-    fs = sorted(glob.glob(os.path.join(RUNS, "*", "*_safe_done.jpg")), key=os.path.getmtime)
+    fs = safe_frames_saved()
     if not fs:
         return None
     f = fs[-1]
