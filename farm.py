@@ -21,7 +21,7 @@ import inventory
 import learned
 import minimap
 import schedule
-from farm_bot import TOKEN, WP_URL, compass_heading, decode, detect, find_lamps, fmt
+from farm_bot import TOKEN, WP_URL, compass_heading, decode, detect, find_lamps, fmt, harvest_bar, HARVEST_BAR_MIN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCHED_PATH = os.path.join(HERE, "schedule.json")  # harvest spots + grow times (user data, never shipped)
@@ -41,6 +41,16 @@ LEVEL_UP = 1400         # counts up from straight down = the normal view (slight
 SAFE_TILT = 350         # tilt up while searching for the safe (walls visible, not just floor)
 SAFE_HEADING = -45      # compass heading (deg east of north) toward the safe room
 
+# The player's own keybinds (the app asks for them before the first Start). The code says "w", "a", "s",
+# "d", "interact", "inventory", "transfer"; Bot.call() turns those into the player's keys, so a game set
+# up with F to interact (seen on a friend's PC: E did nothing) works the same as the default E.
+KEYMAP = {"w": "w", "a": "a", "s": "s", "d": "d", "interact": "e", "inventory": "tab", "transfer": "ctrl"}
+
+
+def player_keys(combo: str) -> str:
+    """'w+a' -> the player's forward+left keys; names not in KEYMAP (esc) pass through."""
+    return "+".join(KEYMAP.get(part, part) for part in combo.split("+"))
+
 
 class Bot:
     def __init__(self, s, log_dir):
@@ -58,6 +68,10 @@ class Bot:
         self.last_heading = None
         self.pos_frame = -1      # frame number last_pos was read from
         self.walked = False      # a W step since the last screenshot
+        self.safe_full = False   # the last deposit left weed behind with no empty safe slot in view
+        self.bag_after = None    # bag as seen in the safe screen after the last deposit
+        self.min_free = 3        # set from --min-free: go to the safe below this many free slots
+        self.bag_fails = 0       # bag checks in a row where the inventory key didn't open the bag
         self.walk_stuck = 0      # W steps in a row that didn't change the view
         self.unsticks = 0
         self._thumb = None       # small grey copy of the last frame's upper part (stuck detection)
@@ -80,6 +94,10 @@ class Bot:
         while hotkey.paused.is_set():  # Pause key: hold every action (input and screenshots) until resumed
             await asyncio.sleep(0.2)
         t0 = time.perf_counter()
+        if name in ("hold_key", "press_key"):
+            args["keys"] = player_keys(args["keys"])
+        if args.get("modifiers"):
+            args["modifiers"] = player_keys(args["modifiers"])
         r = await self.s.call_tool(name, args)
         self._t(f"wp.{name}", t0)
         txt = " ".join(c.text for c in r.content if c.type == "text")
@@ -513,13 +531,28 @@ class Bot:
             await self.look(SCAN_STEP * 4)  # face away from the table we just checked
         return False
 
-    async def wait_harvest(self, cap: float, min_wait: float = 5.0, early_exit: bool = False) -> float:
+    async def harvest_started(self, t0: float, window: float = 3.0) -> bool:
+        """Right after pressing the interact key on a ready table: did a harvest really start?
+        Yes as soon as the game's HARVEST progress bar shows (it did within ~2 s on every real harvest).
+        If it never shows, the menu decides: Harvest still white = the key did nothing (wrong interact
+        key: a friend's game uses F); greyed or gone = it started and we just missed the bar."""
+        d = None
+        while time.perf_counter() - t0 < window:
+            await asyncio.sleep(0.35)
+            img, d = await self.see("_harvesting")
+            if harvest_bar(img) >= HARVEST_BAR_MIN:
+                return True
+        return not (d and d["harvest_menu"])
+
+    async def wait_harvest(self, cap: float, min_wait: float = 5.0, early_exit: bool = False,
+                           t0: float | None = None) -> float:
         """Wait for a harvest. Candidate 'done' signal: this table's menu is back with Harvest greyed out.
         early_exit=False (default until verified live): still wait the full cap, but save a frame each
-        second and log when the signal first fired, so we can check it never fires mid-harvest."""
-        t0 = time.perf_counter()
+        second and log when the signal first fired, so we can check it never fires mid-harvest.
+        t0 = when the key was pressed (harvest_started() may already have used part of the wait)."""
+        t0 = time.perf_counter() if t0 is None else t0
         fired = None
-        await asyncio.sleep(min_wait if early_exit else 1.0)
+        await asyncio.sleep(max(0.0, (min_wait if early_exit else 1.0) - (time.perf_counter() - t0)))
         while time.perf_counter() - t0 < cap:
             _, d = await self.see("_harvesting")
             if fired is None and d["table_menu"] and not d["harvest_menu"]:
@@ -541,17 +574,29 @@ class Bot:
         img, _ = await self.see("_pre_e")
         if inventory.safe_open(img):
             raise RuntimeError("refusing to press E: safe screen is open (E = Take All)")
-        await self.call("press_key", keys="e", mode="foreground")
+        await self.call("press_key", keys="interact", mode="foreground")
 
     async def check_bag(self) -> dict | None:
-        """Open the bag with Tab, read it, close it with Esc. Returns bag_summary or None."""
-        await self.call("press_key", keys="tab", mode="foreground")
+        """Open the bag with the inventory key, read it, close it with Esc. Returns bag_summary or None."""
+        await self.call("press_key", keys="inventory", mode="foreground")
         await asyncio.sleep(0.6)
         img, _ = await self.see("_bag")
+        if not inventory.bag_open(img):  # slow to open sometimes: one more look before giving up
+            await asyncio.sleep(0.6)
+            img, _ = await self.see("_bag")
         summary = inventory.bag_summary(img) if inventory.bag_open(img) else None
         if inventory.bag_open(img):
             await self.call("press_key", keys="esc", mode="foreground")
             await asyncio.sleep(0.4)
+            self.bag_fails = 0
+        else:
+            # without reading the bag the bot never knows when to empty it, and a full bag can't harvest
+            self.bag_fails += 1
+            if self.bag_fails >= 3:
+                key = KEYMAP["inventory"].upper()
+                raise SystemExit(f"Pressing {key} doesn't open your bag in the game, so the bot can't tell when "
+                                 "to empty it. In the app, open Settings > Keybinds and set Inventory to the key "
+                                 "that opens your bag.")
         return summary
 
     async def deposit(self) -> int:
@@ -568,7 +613,7 @@ class Bot:
             if attempt < 2:
                 print(f"  depositing {len(weed)} weed stacks (ctrl+click)")
                 for x, y in weed:
-                    await self.click_at(x, y, mode="foreground", modifiers="ctrl")
+                    await self.click_at(x, y, mode="foreground", modifiers="transfer")
                     moved += 1
                     await asyncio.sleep(0.25)
             else:
@@ -583,8 +628,13 @@ class Bot:
                 moved += 1
                 await asyncio.sleep(0.4)
         img, _ = await self.see("_safe_done")
-        left = inventory.bag_summary(img)["weed"] if inventory.safe_open(img) else []
+        bag = inventory.bag_summary(img) if inventory.safe_open(img) else None
+        left = bag["weed"] if bag else []
         print(f"  weed stacks still in bag: {len(left)}")
+        # weed that wouldn't go in and no empty slot in view: the safe is full (2026-12-15: a full safe
+        # left the bot walking to tables it couldn't harvest for 2 hours)
+        self.safe_full = bool(left) and inventory.safe_empty_slot(img) is None
+        self.bag_after = bag
         await self.call("press_key", keys="esc", mode="foreground")
         await asyncio.sleep(0.5)
         return moved
@@ -849,7 +899,7 @@ class Bot:
             if inventory.safe_open(img):
                 return True
             if inventory.safe_prompt(img):
-                print("  nav: LARGE SAFE prompt: pressing E")
+                print(f"  nav: LARGE SAFE prompt: pressing {KEYMAP['interact'].upper()}")
                 await self.press_e()
                 await asyncio.sleep(0.8)
             else:
@@ -1016,7 +1066,16 @@ class Bot:
         p = self.trail[-1] if self.trail else None
         learned.add_safe(p, self.h_ref, list(self.trail[:-1]))
         n = await self.deposit()
+        if self.safe_full and self.bag_after and self.bag_after["free"] < self.min_free:
+            print("  safe looks full: opening it again to make sure")
+            if await self.open_safe_here():
+                n += await self.deposit()
         print(f"  deposited ({n} clicks)")
+        if self.safe_full:
+            print("  safe is full: no room for the rest of the weed")
+            if self.bag_after and self.bag_after["free"] < self.min_free:
+                raise SystemExit("Your safe is full and so is your bag, so the bot stopped. "
+                                 "Empty the safe, then press Start farming again.")
         if getattr(self, "tilt_owed", False):
             self.tilt_owed = False
             await self.tilt(SAFE_TILT)
@@ -1035,6 +1094,11 @@ async def main(a):
             async with ClientSession(st[0], st[1]) as s:
                 await s.initialize()
                 bot = Bot(s, log_dir)
+                bot.min_free = a.min_free
+                KEYMAP.update({"w": a.key_forward, "s": a.key_back, "a": a.key_left, "d": a.key_right,
+                               "interact": a.key_interact, "inventory": a.key_inventory,
+                               "transfer": a.key_transfer})
+                print("  keys: " + ", ".join(f"{k}={v}" for k, v in KEYMAP.items()))
                 global BOT
                 BOT = bot
                 try:
@@ -1091,6 +1155,7 @@ async def main(a):
                 sched = schedule.Schedule.load(SCHED_PATH, prior_grow_s=35 * 60, retry_max_s=240, flip_radius=0.0)
                 print(f"  schedule: {len(sched.tables)} known harvest spots, grow time ~{sched.grow_time() / 60:.0f} min")
                 harvests = 0
+                no_start = 0  # presses in a row that didn't start a harvest (wrong interact key?)
                 since_check, last_free = 0, None  # bag reading state
                 carrying = True  # may have weed in the bag (unknown at start)
                 goto_fails = 0
@@ -1106,7 +1171,18 @@ async def main(a):
                         pos, hd = (bot.last_pos, bot.last_heading) if fresh else (None, None)
                         if pos is not None:
                             learned.add_table(pos)  # this base's table spots -> grow room + home
+                        t_press = time.perf_counter()
                         await bot.press_e()
+                        if not await bot.harvest_started(t_press):
+                            no_start += 1
+                            key = KEYMAP["interact"].upper()
+                            print(f"  harvest didn't start: Harvest still active after pressing {key} ({no_start}x)")
+                            if no_start >= 3:
+                                raise SystemExit(f"Pressing {key} doesn't start a harvest in your game. In the app, "
+                                                 "open Settings > Keybinds and set Interact to the key shown next "
+                                                 "to Harvest on a grow table.")
+                            continue
+                        no_start = 0
                         harvests += 1
                         carrying = True
                         tid = sched.register_harvest(pos, hd, now, table_id=target) if pos is not None else None
@@ -1115,7 +1191,7 @@ async def main(a):
                         sched.save(SCHED_PATH)
                         print(f"  >>> harvest {harvests}/{a.max_harvests}"
                               + (f" (spot {tid}; due again in ~{sched.grow_time(tid) / 60:.0f} min)" if tid else ""))
-                        await bot.wait_harvest(a.harvest_wait, early_exit=a.fast_harvest)
+                        await bot.wait_harvest(a.harvest_wait, early_exit=a.fast_harvest, t0=t_press)
                         since_check += 1
                         # Bag check every --bag-every harvests, or earlier if the bag could be close to full
                         # (assumes the worst seen so far: 2 stacks per harvest).
@@ -1200,7 +1276,9 @@ async def main(a):
                     wait = sched.seconds_until_next(time.time())  # the scan/round above took a while
                     # only when we know where the safe is: searching for it by sight can take minutes
                     # (teach it in the app); a full bag still goes to the safe either way
-                    if carrying and not a.no_idle_bank and learned.safe() is not None and (wait is None or wait > 100):
+                    # (not when the safe is full: nothing more would fit)
+                    if carrying and not a.no_idle_bank and not bot.safe_full and learned.safe() is not None \
+                            and (wait is None or wait > 100):
                         bag = await bot.check_bag()
                         print(f"  downtime bag: {bag}")
                         if bag and bag["weed"]:
@@ -1242,6 +1320,14 @@ if __name__ == "__main__":
     ap.add_argument("--no-patrol", action="store_true", help="don't walk between tables when no ready icon is in range")
     ap.add_argument("--patrol", action="store_true", help="test: run one patrol (walks!) and stop")
     ap.add_argument("--no-direct-capture", action="store_true", help="take screenshots through WindowPilot only")
+    # the player's keybinds (WindowPilot key names: a letter, digit, tab, space, shift, ctrl, alt, f1..f12, ...)
+    ap.add_argument("--key-interact", default="e", help="interact key (Harvest, open the safe)")
+    ap.add_argument("--key-inventory", default="tab", help="opens the bag")
+    ap.add_argument("--key-forward", default="w")
+    ap.add_argument("--key-back", default="s")
+    ap.add_argument("--key-left", default="a")
+    ap.add_argument("--key-right", default="d")
+    ap.add_argument("--key-transfer", default="ctrl", help="held while clicking to quick-transfer into the safe")
     try:
         asyncio.run(main(ap.parse_args()))
     except KeyboardInterrupt:

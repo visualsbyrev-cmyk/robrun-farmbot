@@ -27,12 +27,15 @@ unzip it, and double-click `install.bat`.</sub>
    Not a stretched resolution: the bot needs the normal 16:9 picture.
 2. Walk into your **grow room**.
 3. Double-click **ROB RUN Farm Bot** on your desktop and press **Start farming**.
+   The first time, it asks for your **keybinds** (interact, inventory, movement): the bot presses
+   your keys for you, so they have to match your game. If you changed any in ROB RUN (some players
+   interact with **F** instead of E), set them here. Change them later in **Settings > Keybinds**.
 4. **Hands off the game** while it farms. To stop: **Stop** in the app, or **F8** from anywhere
    (even in game). **Pause/Break** pauses and resumes.
 
 **In-game overlay:** while ROB RUN is in front, a small strip on the game shows what the bot is doing,
-your harvests and your safe's value. Clicks go straight through it. Turn it off or move it in the app's
-**Settings**.
+your harvests and your safe's value. Clicks go straight through it. On the app's **Farm** tab, **Hide**
+turns it off and **Move** lets you drag it anywhere on the game (press **Done** when it's where you want it).
 
 The first few harvests are a bit slower: **it learns your base by itself** (where your tables are and
 how long they take to regrow) and gets faster once it knows.
@@ -45,7 +48,8 @@ that it searches for the safe by sight, which doesn't work in every base.) Moved
 
 - It plays with real keyboard and mouse input and briefly brings the game to the front when it moves,
   so leave the PC alone while it runs (watching something on a second screen is fine).
-- It deposits into a **safe in or next to your grow room**. Keep some free bag slots.
+- It deposits into a **safe in or next to your grow room**. Keep some free bag slots. When the safe is
+  full it stops and tells you: empty it and press Start again.
 - If the bot gets stuck it walks back into the grow room and tries again; the **Activity** list in the
   app shows what it's doing, and **Full log** has every detail.
 - Unofficial fan tool, not made by or linked to Kefir. Botting may be against the game's rules:
@@ -78,6 +82,9 @@ machine-learning guess. You can report it as a false positive at
 | "ROB RUN isn't open" | Start the game first, then press Start farming. |
 | "not 16:9" / stopped right away | Set the game to a **16:9** resolution, e.g. your monitor's normal one. **Stretched resolutions (1440x1080 etc.) aren't supported**: switch while botting. |
 | It doesn't move or turn | Use **Borderless Windowed**, not Fullscreen. |
+| It walks to ready tables but never harvests / "doesn't start a harvest" | Your interact key isn't E: set **Settings > Keybinds > Interact** to the key shown next to *Harvest* on a grow table. |
+| "doesn't open your bag" | Set **Settings > Keybinds > Inventory** to the key that opens your bag. |
+| "Your safe is full" | Empty the safe, then press Start farming again. |
 | App window blank or won't open | Close it, open it again. Still nothing: run the installer again. |
 | Anything else | Open the folder in Claude Code or another AI agent: `AGENTS.md` tells it how to fix the bot. |
 
@@ -98,6 +105,7 @@ trip there). Until then it finds the safe and far tables by sight, which is slow
   it faced) and learns how long your tables take to regrow (about 31 min with UV lamps). When a table
   is due it walks straight there, instead of waiting a fixed time and touring the room. Tables get
   harvested within about a minute of being ready. Duplicate or stale spots are forgotten by themselves.
+  On the author's farm that took it from 7.2 to 13.9 harvests an hour.
 - **Reads every table state right.** Ready vs growing by the green check's colour and, when the check
   is pale under purple grow light, by its shape (ready vs clock icon). A 259-screenshot regression
   set plus a hand-labelled set (12/12 ready icons, 0 false alarms) keep it honest.
@@ -109,7 +117,11 @@ trip there). Until then it finds the safe and far tables by sight, which is slow
 - **Gets unstuck.** If walking doesn't change the view it backs off, sidesteps and turns; it walks
   back into the grow room if it wanders out.
 - **Fast harvests.** It moves on as soon as the table's Harvest option greys out (~7 s).
-- **Banks during downtime** and never presses E with the safe open (E there is Take All).
+- **Knows a harvest really started** by the game's HARVEST progress bar. If pressing your interact key
+  doesn't start one, it stops and tells you to check your keybinds instead of trying forever.
+- **Uses your keybinds** for everything it presses (interact, inventory, WASD, quick transfer).
+- **Banks during downtime** and never presses interact with the safe open (that's Take All there).
+- **Stops when the safe is full** (and your bag too) instead of walking to tables it can't harvest.
 
 ### For developers
 
@@ -118,7 +130,8 @@ trip there). Until then it finds the safe and far tables by sight, which is slow
   `python -m tests.vision_fixtures --build`; without them those tests skip).
 - `python -m sim.grow_room_sim`: simulated grow room comparing the timetable with the old fixed-wait
   behaviour (harvest rate, ready-to-harvest wait).
-- `tools/harvest_rate.py [since HH:MM] [until HH:MM]`: real harvests/hour from the saved frames.
+- `tools/harvest_rate.py [since HH:MM] [until HH:MM]`: real harvests/hour from the saved frames (E presses
+  at the safe left out; matches the log's harvest count).
 - `tools/exp.py look|look2|harvest`: live experiments (turn speed, turning during a harvest).
 
 ## Manual setup (if you'd rather not use install.bat)

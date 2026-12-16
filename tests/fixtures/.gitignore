@@ -1,2 +1,3 @@
+# saved game frames stay local (large); expected.json is committed
 frames/
-expected.json
+keys/

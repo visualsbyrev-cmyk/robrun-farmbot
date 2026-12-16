@@ -14,20 +14,21 @@ USE
      Not a stretched resolution (like 1440x1080): the bot needs a normal 16:9 picture.
   2. Walk into your grow room.
   3. Double-click "ROB RUN Farm Bot" on your desktop, press Start farming.
+     The first time it asks for your keybinds: set them to match your game
+     (e.g. if you interact with F instead of E). Change them later in Settings > Keybinds.
   4. Hands off the game while it farms.
      Stop: the Stop button, or F8 (works in game too). Pause/Break pauses.
 
 While the game is in front, a small strip on it shows what the bot is doing.
-Turn it off or move it in the app's Settings.
+Hide it or drag it anywhere: Farm tab > In-game overlay > Hide / Move.
+
+When your safe is full the bot stops and says so: empty the safe, press Start again.
 
 Show it your safe once: stop the bot, stand in front of your safe (LARGE SAFE prompt showing),
 then in the app: Base > Teach my safe.
 
 The first few harvests are slower while it learns where your tables and safe are.
 Moved base? In the app: Base > Forget my base.
-
-"Virus detected"? It's a false positive from heuristics (it presses keys for you).
-Don't turn your antivirus off: allow just this file (Windows Security > Protection history > Allow).
 
 "Virus detected"? A false positive from heuristics (it presses keys for you).
 Don't turn your antivirus off: allow just this file

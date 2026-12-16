@@ -42,10 +42,31 @@ DEFAULTS = {
     "idle_bank": True,        # deposit into the safe while waiting
     "visit_tables": True,     # walk round the tables when no ready icon is in view
     "overlay": True,          # small in-game strip showing what the bot is doing
-    "overlay_pos": "top-right",
+    "overlay_pos": "top-right",  # top-right / top-middle / bottom-middle, or custom (dragged: overlay_x/y)
+    "overlay_x": 500,         # custom spot: strip centre, per mille of the game's width
+    "overlay_y": 60,          # custom spot: strip top, per mille of the game's height
     "auto_update": True,      # check GitHub for a new version when the app opens
+    # The player's keybinds (WindowPilot key names). Asked for before the first Start: a friend's game
+    # used F to interact, and the bot pressing E did nothing.
+    "key_interact": "e",
+    "key_inventory": "tab",
+    "key_forward": "w",
+    "key_back": "s",
+    "key_left": "a",
+    "key_right": "d",
+    "key_transfer": "ctrl",
+    "keys_set": False,        # the player has confirmed the keybinds once
 }
-OVERLAY_POS = ("top-right", "top-middle", "bottom-middle")
+OVERLAY_POS = ("top-right", "top-middle", "bottom-middle", "custom")
+KEY_NAMES = {"tab", "space", "shift", "ctrl", "alt", "capslock", "enter", "backspace", "insert", "delete", "home",
+             "end", "pageup", "pagedown", "left", "up", "right", "down", *(f"f{i}" for i in range(1, 25))}
+RANGES = {"overlay_x": (0, 1000), "overlay_y": (0, 1000)}  # other numbers: 1..100000
+
+
+def valid_key(v):
+    """A key WindowPilot can press: a name from KEY_NAMES or one printable character (not '+')."""
+    v = str(v).strip().lower()
+    return v if v in KEY_NAMES or (len(v) == 1 and v.isprintable() and v not in "+ ") else None
 TOKEN = secrets.token_urlsafe(16)  # the page gets it; other web pages can't drive the bot
 os.makedirs(RUNS, exist_ok=True)
 
@@ -66,11 +87,15 @@ def save_settings(new):
             continue
         if isinstance(DEFAULTS[k], bool):
             s[k] = bool(v)
+        elif k.startswith("key_"):
+            if valid_key(v):
+                s[k] = valid_key(v)
         elif isinstance(DEFAULTS[k], str):
             if v in OVERLAY_POS:
                 s[k] = v
         else:
-            s[k] = max(1, min(100000, int(float(v))))
+            lo, hi = RANGES.get(k, (1, 100000))
+            s[k] = max(lo, min(hi, int(float(v))))
     json.dump(s, open(SETTINGS, "w", encoding="utf-8"), indent=2)
     return s
 
@@ -85,6 +110,8 @@ def bot_args(s, extra=()):
         a.append("--no-idle-bank")
     if not s["visit_tables"]:
         a.append("--no-patrol")
+    for k in ("interact", "inventory", "forward", "back", "left", "right", "transfer"):
+        a += [f"--key-{k}", s[f"key_{k}"]]
     return a + list(extra)
 
 
@@ -137,12 +164,12 @@ class Overlay:
 
     def sync(self):
         s = load_settings()
-        cfg = (s["overlay"], s["overlay_pos"])
-        if cfg == self.cfg and (not s["overlay"] or (self.proc and self.proc.poll() is None)):
+        cfg = s["overlay"] or OVERLAY_MOVE["on"]  # its position it reads from /api/status by itself
+        if cfg == self.cfg and (not cfg or (self.proc and self.proc.poll() is None)):
             return
         self.stop()
         self.cfg = cfg
-        if s["overlay"] and self.url:
+        if cfg and self.url:
             pyw = PY.replace("python.exe", "pythonw.exe")
             env = dict(os.environ, ROBRUN_APP=self.url, ROBRUN_TOKEN=TOKEN)
             self.proc = subprocess.Popen([pyw if os.path.exists(pyw) else PY, os.path.join(HERE, "overlay.py"),
@@ -156,6 +183,7 @@ class Overlay:
 
 
 OVERLAY = Overlay()
+OVERLAY_MOVE = {"on": False}  # the strip takes the mouse so it can be dragged (Move overlay in the app)
 
 # ---------------------------------------------------------------- reading the log
 FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest first
@@ -173,6 +201,8 @@ FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest f
     (r"Selected hwnd \d+: 'ROB RUN'", lambda m: "Found the ROB RUN window", "good"),
     (r"WindowPilot engine: ready|engine: already running", lambda m: "Input engine ready", "info"),
     (r"stopping so nothing gets wasted", lambda m: "Stopped: couldn't reach the safe with a full bag", "bad"),
+    (r"harvest didn't start: .* pressing (\S+)", lambda m: f"Pressed {m[1]} but the harvest didn't start", "warn"),
+    (r"safe is full: no room", lambda m: "The safe is full", "bad"),
     (r"window not found|isn't running|Open ROB RUN first", lambda m: "ROB RUN isn't open: start the game first", "bad"),
 ]
 
@@ -247,7 +277,7 @@ def status():
     lrn = {"tables": len(learned.table_spots()), "safe": learned.safe() is not None,
            "map": learned.angle_sum() is not None}
     return {
-        "state": state, "mode": BOT.mode, "error": error,
+        "state": state, "mode": BOT.mode, "error": error, "overlay_move": OVERLAY_MOVE["on"],
         "uptime": int(time.time() - BOT.started) if running and BOT.started else 0,
         "harvests": harvests, "deposits": deposits,
         "bag_free": int(free[-1][0]) if free else None, "bag_size": int(free[-1][1]) if free else None,
@@ -572,12 +602,23 @@ class H(BaseHTTPRequestHandler):
         except ValueError:
             data = {}
         p = self.path.split("?")[0]
+        if p in ("/api/start", "/api/deposit") and not load_settings()["keys_set"]:
+            # first Start: the page asks for the player's keybinds, then starts
+            return self.send(200, {"ok": False, "need_keys": True, "msg": "Set your keybinds first."})
         if p == "/api/start":
             ok, msg = BOT.start()
             return self.send(200, {"ok": ok, "msg": msg})
         if p == "/api/deposit":
             ok, msg = BOT.start(["--bank-now"], mode="deposit")
             return self.send(200, {"ok": ok, "msg": msg})
+        if p == "/api/overlay_move":
+            OVERLAY_MOVE["on"] = bool(data.get("on"))
+            OVERLAY.sync()
+            return self.send(200, {"ok": True})
+        if p == "/api/overlay_pos":  # sent by the strip when it's dropped
+            saved = save_settings({"overlay_pos": "custom", "overlay_x": data.get("x", 500),
+                                   "overlay_y": data.get("y", 60)})
+            return self.send(200, {"ok": True, "settings": saved})
         if p == "/api/pause":
             BOT.control("pause")
             return self.send(200, {"ok": True})
@@ -591,8 +632,10 @@ class H(BaseHTTPRequestHandler):
             saved = save_settings(data)
             OVERLAY.sync()
             return self.send(200, {"ok": True, "settings": saved})
-        if p == "/api/reset_settings":
-            json.dump(DEFAULTS, open(SETTINGS, "w", encoding="utf-8"), indent=2)
+        if p == "/api/reset_settings":  # timing/behaviour back to defaults; the keybinds stay the player's
+            cur = load_settings()
+            json.dump({**DEFAULTS, **{k: v for k, v in cur.items() if k.startswith("key")}},
+                      open(SETTINGS, "w", encoding="utf-8"), indent=2)
             OVERLAY.sync()
             return self.send(200, {"ok": True, "settings": load_settings()})
         if p == "/api/check_update":

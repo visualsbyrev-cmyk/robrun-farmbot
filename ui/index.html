@@ -174,6 +174,16 @@ ol.steps b{font-weight:700}
 .facts .tile b{font-size:20px}
 .facts .tile.yes b{color:var(--good)}
 .page .wide{grid-column:1/-1}
+.keys{display:grid;gap:8px}
+.keycap{min-width:78px;font-weight:700;letter-spacing:.02em}
+.keycap.listen{background:rgba(255,197,49,.16);color:var(--lime);border-color:rgba(255,197,49,.6)}
+.krow{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+.krow .l{font-weight:600}
+.krow .h{display:block;color:var(--mut);font-size:12px;font-weight:400}
+.krow.dup .keycap{border-color:rgba(255,107,107,.6);color:var(--red)}
+.ovrow{display:flex;gap:6px;align-items:center}
+.ovrow .cap{margin-right:auto}
+.ovrow button{min-height:26px;font-size:12px;padding:0 11px}
 
 /* modal + toast */
 .back{position:fixed;inset:0;background:rgba(10,9,14,.5);backdrop-filter:blur(6px);display:none;place-items:center;z-index:20;padding:20px}
@@ -224,6 +234,7 @@ ol.steps b{font-weight:700}
           <button type="button" class="warn" id="bStop" disabled>Stop</button>
         </div>
         <button type="button" id="bDeposit">Deposit into the safe now</button>
+        <div class="ovrow"><span class="cap">In-game overlay</span><button type="button" id="bOv">Hide</button><button type="button" id="bOvMove">Move</button></div>
       </div>
       <div class="tiles">
         <div class="tile" id="tH"><span class="cap">Harvests</span><b id="vH">0</b></div>
@@ -266,6 +277,11 @@ ol.steps b{font-weight:700}
   <section data-pane="settings" class="page" hidden>
     <div class="plate set" id="setNums"><span class="sect">Timing</span></div>
     <div class="plate set" id="setBools"><span class="sect">Behaviour</span></div>
+    <div class="plate set wide">
+      <span class="sect">Keybinds</span>
+      <p class="sub">The bot presses these keys in ROB RUN for you, so they have to match your game's controls. Click one, then press your key.</p>
+      <div class="keys" id="setKeys" style="grid-template-columns:1fr 1fr;column-gap:24px"></div>
+    </div>
     <div class="plate wide lrow">
       <span><span class="sect">Version <span id="ver">–</span></span><span class="sub" id="verNote" style="display:block;margin-top:3px"></span></span>
       <button type="button" id="bCheck">Check now</button>
@@ -317,6 +333,18 @@ ol.steps b{font-weight:700}
   <div class="notes" id="updNotes"></div>
   <div class="btnrow" style="justify-content:flex-end"><button type="button" id="updLater">Later</button><button type="button" class="lime" id="updGo">Update now</button></div>
 </div></div>
+<div class="back" id="keysBack"><div class="panel" style="max-width:560px">
+  <span class="sect">Your keybinds</span>
+  <p>The bot presses these keys in ROB RUN for you, so they have to match <b>your</b> game. Check them in ROB RUN's settings (controls), or look at the key shown next to <b>Harvest</b> on a grow table. Click a key to change it.</p>
+  <div class="keys" id="mKeys"></div>
+  <p class="fine" id="mKeysNote" style="margin:10px 0 12px">You can change these later in Settings.</p>
+  <div class="btnrow" style="justify-content:flex-end"><button type="button" id="mKeysNo">Cancel</button><button type="button" class="lime" id="mKeysYes">Save and start</button></div>
+</div></div>
+<div class="back" id="moveBack" style="place-items:end center;background:none;backdrop-filter:none;pointer-events:none"><div class="panel" style="max-width:460px;pointer-events:auto">
+  <span class="sect">Move the overlay</span>
+  <p>Drag the strip on the game to where you want it (it's outlined in gold). It stays there from now on.</p>
+  <div class="btnrow" style="justify-content:flex-end"><button type="button" class="lime" id="moveDone">Done</button></div>
+</div></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -355,6 +383,53 @@ const BOOLS = [
   { k: "auto_update", l: "Check for updates", h: "Looks for a new version when the app opens" },
 ];
 const POS = [["top-right", "Top right"], ["top-middle", "Top middle"], ["bottom-middle", "Bottom middle"]];
+const KEYS = [
+  { k: "key_interact", l: "Interact", h: "Harvest and open the safe (the key next to Harvest)" },
+  { k: "key_inventory", l: "Inventory", h: "Opens your bag" },
+  { k: "key_forward", l: "Move forward" },
+  { k: "key_back", l: "Move back" },
+  { k: "key_left", l: "Move left" },
+  { k: "key_right", l: "Move right" },
+  { k: "key_transfer", l: "Quick transfer", h: "Held while clicking items into the safe" },
+];
+const KEY_SPECIAL = { Tab: "tab", " ": "space", Shift: "shift", Control: "ctrl", Alt: "alt", CapsLock: "capslock", Enter: "enter",
+  Backspace: "backspace", Insert: "insert", Delete: "delete", Home: "home", End: "end", PageUp: "pageup", PageDown: "pagedown",
+  ArrowLeft: "left", ArrowUp: "up", ArrowRight: "right", ArrowDown: "down" };
+function keyName(e) {  // a name WindowPilot can press (same rules as app.py valid_key), or null
+  if (/^F([1-9]|1\d|2[0-4])$/.test(e.key)) return e.key.toLowerCase();
+  if (KEY_SPECIAL[e.key]) return KEY_SPECIAL[e.key];
+  if (e.key.length === 1 && e.key !== "+" && e.key !== " ") return e.key.toLowerCase();
+  return null;
+}
+const keyLabel = v => v.length === 1 ? v.toUpperCase() : v === "ctrl" ? "Ctrl" : v === "capslock" ? "Caps Lock"
+  : v === "pageup" ? "Page Up" : v === "pagedown" ? "Page Down" : v[0] === "f" && /^f\d+$/.test(v) ? v.toUpperCase() : v[0].toUpperCase() + v.slice(1);
+let listening = null;  // the key button waiting for a key press
+function buildKeys(box, s, onChange) {
+  box.innerHTML = KEYS.map(f => `<div class="krow"><span><span class="l">${f.l}</span>${f.h ? `<span class="h">${f.h}</span>` : ""}</span>`
+    + `<button type="button" class="keycap" data-key="${f.k}" data-val="${s[f.k]}">${keyLabel(s[f.k])}</button></div>`).join("");
+  box.querySelectorAll(".keycap").forEach(b => b.onclick = () => {
+    if (listening) { listening.classList.remove("listen"); listening.textContent = keyLabel(listening.dataset.val); }
+    listening = b; b.classList.add("listen"); b.textContent = "Press a key…"; b._done = onChange;
+  });
+  markDups(box);
+}
+function markDups(box) {  // the same key for two actions can't work: show it in red
+  const vals = [...box.querySelectorAll(".keycap")].map(b => b.dataset.val);
+  box.querySelectorAll(".keycap").forEach(b => b.closest(".krow").classList.toggle("dup", vals.filter(v => v === b.dataset.val).length > 1));
+  return new Set(vals).size !== vals.length;
+}
+document.addEventListener("keydown", e => {
+  if (!listening) return;
+  e.preventDefault(); e.stopPropagation();
+  const b = listening; listening = null; b.classList.remove("listen");
+  const v = e.key === "Escape" ? null : keyName(e);
+  if (e.key !== "Escape" && !v) toast("That key can't be used. Pick a keyboard key", true);
+  if (v) b.dataset.val = v;
+  b.textContent = keyLabel(b.dataset.val);
+  markDups(b.closest(".keys"));
+  if (b._done) b._done();
+}, true);
+const readKeys = box => Object.fromEntries([...box.querySelectorAll(".keycap")].map(b => [b.dataset.key, b.dataset.val]));
 let saved = null, last = {}, safeStamp = null, feedSig = "";
 
 function buildSettings(s) {
@@ -363,7 +438,9 @@ function buildSettings(s) {
   $("setBools").innerHTML = `<span class="sect">Behaviour</span>` + BOOLS.map(f =>
     `<label class="chk"><input type="checkbox" data-k="${f.k}" ${s[f.k] ? "checked" : ""}><span><span class="l">${f.l}</span><span class="h">${f.h}</span></span></label>`).join("")
     + `<div class="srow"><span><span class="l">Overlay position</span><span class="h">Where the strip sits on the game</span></span><span class="btnrow" id="posBtns">`
-    + POS.map(([v, t]) => `<button type="button" data-pos="${v}" aria-pressed="${s.overlay_pos === v}">${t}</button>`).join("") + `</span></div>`;
+    + POS.map(([v, t]) => `<button type="button" data-pos="${v}" aria-pressed="${s.overlay_pos === v}">${t}</button>`).join("")
+    + `<button type="button" data-pos="custom" aria-pressed="${s.overlay_pos === "custom"}" title="Drag it on the game: Move on the Farm tab">Your spot</button></span></div>`;
+  buildKeys($("setKeys"), s, markDirty);
   document.querySelectorAll("#posBtns button").forEach(b => b.onclick = () => {
     document.querySelectorAll("#posBtns button").forEach(x => x.setAttribute("aria-pressed", x === b)); markDirty();
   });
@@ -372,10 +449,14 @@ function buildSettings(s) {
 const readSettings = () => {
   const o = {}; document.querySelectorAll("[data-pane=settings] input").forEach(i => o[i.dataset.k] = i.type === "checkbox" ? i.checked : +i.value);
   const p = document.querySelector("#posBtns button[aria-pressed=true]"); if (p) o.overlay_pos = p.dataset.pos;
+  Object.assign(o, readKeys($("setKeys")));
   return o;
 };
 function markDirty() { const r = readSettings(), d = Object.keys(r).some(k => r[k] !== saved[k]); $("setNote").textContent = d ? "Unsaved changes" : "Changes are used the next time you press Start farming."; }
-async function saveSettings() { const r = await api("/api/settings", readSettings()); saved = r.settings; buildSettings(saved); markDirty(); toast("Settings saved"); }
+async function saveSettings() {
+  if (markDups($("setKeys"))) { toast("Two actions have the same key", true); return; }
+  const r = await api("/api/settings", { ...readSettings(), keys_set: true }); saved = r.settings; buildSettings(saved); markDirty(); toast("Settings saved");
+}
 
 function toast(msg, bad) { const t = $("toast"); t.textContent = msg; t.className = "toast show" + (bad ? " bad" : ""); clearTimeout(t._h); t._h = setTimeout(() => t.className = "toast", 2400); }
 function ask(title, html, yes) {
@@ -454,6 +535,9 @@ function render(s) {
   $("fP").querySelector("b").textContent = s.schedule ? s.schedule.spots : 0;
 
   if (!saved) { saved = s.settings; buildSettings(saved); }
+  last.settings = s.settings;
+  $("bOv").textContent = s.settings.overlay ? "Hide" : "Show";
+  $("moveBack").classList.toggle("show", !!s.overlay_move);
 
   const U = s.update; last.update = U;
   $("ver").textContent = U.current;
@@ -477,8 +561,39 @@ function frames() {
   setTimeout(frames, 2000);
 }
 
-$("bStart").onclick = async () => { const r = await api("/api/start", {}); toast(r.ok ? "Farming started. Hands off the game" : r.msg, !r.ok); };
-$("bDeposit").onclick = async () => { const r = await api("/api/deposit", {}); toast(r.ok ? "Heading to the safe" : r.msg, !r.ok); };
+async function go(path, okMsg) {
+  const r = await api(path, {});
+  if (r.need_keys) return askKeys(path, okMsg);  // first Start: confirm the keybinds
+  toast(r.ok ? okMsg : r.msg, !r.ok);
+}
+function askKeys(path, okMsg) {
+  buildKeys($("mKeys"), last.settings || saved, () => $("mKeysNote").textContent = markDups($("mKeys")) ? "Two actions have the same key." : "You can change these later in Settings.");
+  $("keysBack").classList.add("show");
+  $("mKeysNo").onclick = () => { listening = null; $("keysBack").classList.remove("show"); };
+  $("mKeysYes").onclick = async () => {
+    if (markDups($("mKeys"))) { toast("Two actions have the same key", true); return; }
+    const r = await api("/api/settings", { ...readKeys($("mKeys")), keys_set: true });
+    saved = r.settings; buildSettings(saved); markDirty();
+    $("keysBack").classList.remove("show");
+    go(path, okMsg);
+  };
+}
+$("bStart").onclick = () => go("/api/start", "Farming started. Hands off the game");
+$("bDeposit").onclick = () => go("/api/deposit", "Heading to the safe");
+$("bOv").onclick = async () => {
+  const on = !(last.settings && last.settings.overlay);
+  const r = await api("/api/settings", { overlay: on }); saved = r.settings; buildSettings(saved); markDirty();
+  if (!on) await api("/api/overlay_move", { on: false });
+  toast(on ? "Overlay shown" : "Overlay hidden");
+};
+$("bOvMove").onclick = async () => {
+  if (!(last.settings && last.settings.overlay)) { const r = await api("/api/settings", { overlay: true }); saved = r.settings; buildSettings(saved); }
+  await api("/api/overlay_move", { on: true }); $("moveBack").classList.add("show");
+};
+$("moveDone").onclick = async () => {
+  await api("/api/overlay_move", { on: false }); $("moveBack").classList.remove("show");
+  const r = await api("/api/status"); saved = r.settings; buildSettings(saved); markDirty(); toast("Overlay spot saved");
+};
 $("bPause").onclick = async () => { const p = last.state === "paused"; await api(p ? "/api/resume" : "/api/pause", {}); toast(p ? "Resuming" : "Pausing after this step"); };
 $("bStop").onclick = async () => { await api("/api/stop", {}); toast("Stopping"); };
 $("bSave").onclick = saveSettings;

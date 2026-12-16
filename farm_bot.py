@@ -351,3 +351,19 @@ if __name__ == "__main__":
         asyncio.run(main(ap.parse_args()))
     except KeyboardInterrupt:
         print("stopped")
+
+
+# The game's "HARVEST" progress label (bottom middle, above the bar) shows from the moment a harvest
+# really starts. Measured on every saved frame (2026-12-15): real harvests under 5 s after the key press
+# match 0.92-1.00; 3,772 other frames 0.56 at most; a friend's frames where the key did nothing 0.50 at most.
+HARVEST_BAR = cv2.imread(os.path.join(HERE, "templates", "harvest_bar.png"), cv2.IMREAD_GRAYSCALE)
+HARVEST_BAR_MIN = 0.75
+
+
+def harvest_bar(img: np.ndarray) -> float:
+    """How well the HARVEST progress label matches (0..1) in a 1430x804 frame."""
+    h, w = img.shape[:2]
+    if (w, h) != (1430, 804):
+        img = cv2.resize(img, (1430, 804), interpolation=cv2.INTER_AREA)
+    g = img[637:672, 675:757].min(axis=2)  # white text: all three channels high
+    return float(cv2.matchTemplate(g, HARVEST_BAR, cv2.TM_CCOEFF_NORMED).max())

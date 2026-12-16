@@ -4,6 +4,9 @@ Started by app.py (Settings > In-game overlay). Styled like Rob Run Overlay's co
 It never takes focus and mouse clicks go straight through it to the game, so it can't get in the
 bot's way, and the bot's screenshots are of the game window itself, so the strip isn't in them.
 It only shows while ROB RUN is the active window.
+Where it sits comes from the app's settings (read with the status every 1.5 s): a preset spot, or a
+custom one. "Move overlay" in the app makes the strip take the mouse (and show over the game even when
+the app is in front) so it can be dragged; where it's dropped is sent back to the app and kept.
 
   ROBRUN_APP=http://127.0.0.1:47840  ROBRUN_TOKEN=...  pythonw overlay.py [top-right|top-middle|bottom-middle]
 """
@@ -42,6 +45,13 @@ u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 u.IsIconic.argtypes = [wintypes.HWND]
 u.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 u.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+u.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+
+
+def win_pos(h):
+    r = wintypes.RECT()
+    u.GetWindowRect(h, ctypes.byref(r))
+    return r.left, r.top
 
 state = {"s": None, "fail": 0}
 
@@ -60,12 +70,22 @@ def poll_status():
         time.sleep(1.5)
 
 
-def game_rect():
-    """(x, y, w, h) of the game's client area on screen, or None if it isn't the active window."""
+def post(path, body):
+    try:
+        req = urllib.request.Request(APP + path, data=json.dumps(body).encode(), method="POST",
+                                     headers={"X-App-Token": TOKEN, "Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=3).read()
+    except Exception:
+        pass
+
+
+def game_rect(any_window=False):
+    """(x, y, w, h) of the game's client area on screen, or None if it isn't the active window
+    (any_window: or behind other windows, when the strip is being moved)."""
     if DEMO:
         return 100, 100, 1600, 900
     g = u.FindWindowW(None, GAME_TITLE)
-    if not g or u.IsIconic(g) or u.GetForegroundWindow() != g:
+    if not g or u.IsIconic(g) or (u.GetForegroundWindow() != g and not any_window):
         return None
     r = wintypes.RECT()
     u.GetClientRect(g, ctypes.byref(r))
@@ -114,6 +134,8 @@ def main():
     u.SetWindowLongW(hwnd, -20, ex | 0x80000 | 0x20 | 0x08000000 | 0x80)
     u.ShowWindow(hwnd, 0)
     shown = {"v": False, "w": 0}
+    drag = {"on": False, "mode": False, "dx": 0, "dy": 0, "gr": None, "local": None, "until": 0.0}
+    moving = lambda: bool(state["s"] and state["s"].get("overlay_move"))
 
     def rrect(x0, y0, x1, y1, r, **kw):
         pts = [x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1, x0, y1, x0, y1 - r, x0, y0 + r, x0, y0]
@@ -153,6 +175,8 @@ def main():
             cells.append(("cell", "NOW", now, ncol))
         else:
             cells.append(("cell", "FARM BOT", "App not connected", MUT))
+        if moving():
+            cells[-1] = ("cell", "MOVE", "Drag me, then press Done in the app", GOLD)
         # measure
         items = []
         for c in cells:
@@ -163,7 +187,7 @@ def main():
             items.append((c, w))
         keyw = F["key"].measure("F8") + p(10)
         total = p(16) + sum(w for _, w in items) + p(28) * (len(items) - 1) + p(22) + keyw + F["key"].measure("stop") + p(6) + p(16)
-        rrect(1, 1, total - 1, H - 1, p(14), fill=BG, outline=LINE)
+        rrect(1, 1, total - 1, H - 1, p(14), fill=BG, outline=GOLD if moving() else LINE, width=2 if moving() else 1)
         for i, (c, w) in enumerate(items):
             if i:
                 cv.create_line(x - p(14), p(12), x - p(14), H - p(12), fill=LINE)
@@ -182,29 +206,85 @@ def main():
         cv.config(width=total)
         return total
 
+    def place(w, gr):
+        """Screen (x, y) of the strip: a preset spot, or the custom one (centre x, top y in per mille)."""
+        gx, gy, gw, gh = gr
+        st = (state["s"] or {}).get("settings") or {}
+        pos = st.get("overlay_pos", CORNER)
+        if drag["local"] and time.time() < drag["until"]:
+            pos, cx, ty = "custom", *drag["local"]  # just dropped: the app's copy may not be back yet
+        else:
+            cx, ty = st.get("overlay_x", 500), st.get("overlay_y", 60)
+        if pos == "custom":
+            x = gx + int(gw * cx / 1000) - w // 2
+            y = gy + int(gh * ty / 1000)
+        elif pos == "top-middle":
+            x, y = gx + (gw - w) // 2, gy + int(gh * 0.085)
+        elif pos == "bottom-middle":
+            x, y = gx + (gw - w) // 2, gy + gh - H - int(gh * 0.13)
+        else:  # top-right
+            x, y = gx + gw - w - int(gh * 0.02), gy + int(gh * 0.05)
+        return max(gx, min(x, gx + gw - w)), max(gy, min(y, gy + gh - H))  # always fully on the game
+
+    def set_clickthrough(on):
+        e = u.GetWindowLongW(hwnd, -20)
+        u.SetWindowLongW(hwnd, -20, (e | 0x20) if on else (e & ~0x20))
+
+    def press(ev):
+        if moving():
+            x, y = win_pos(hwnd)
+            drag["dx"], drag["dy"] = ev.x_root - x, ev.y_root - y
+            drag["on"] = True
+
+    def motion(ev):
+        if drag["on"] and drag["gr"]:
+            gx, gy, gw, gh = drag["gr"]
+            w = shown["w"]
+            x = max(gx, min(ev.x_root - drag["dx"], gx + gw - w))
+            y = max(gy, min(ev.y_root - drag["dy"], gy + gh - H))
+            u.SetWindowPos(hwnd, wintypes.HWND(-1), x, y, w, H, 0x0010 | 0x0040)
+
+    def release(ev):
+        if not drag["on"]:
+            return
+        drag["on"] = False
+        gr = drag["gr"]
+        if gr:
+            gx, gy, gw, gh = gr
+            x, y = win_pos(hwnd)
+            cx = round((x + shown["w"] / 2 - gx) * 1000 / gw)
+            ty = round((y - gy) * 1000 / gh)
+            drag["local"], drag["until"] = (cx, ty), time.time() + 6
+            threading.Thread(target=post, args=("/api/overlay_pos", {"x": cx, "y": ty}), daemon=True).start()
+
+    cv.bind("<ButtonPress-1>", press)
+    cv.bind("<B1-Motion>", motion)
+    cv.bind("<ButtonRelease-1>", release)
+
     def tick():
         try:
             s = state["s"]
-            gr = game_rect()
+            mv = moving()
+            if mv != drag["mode"]:  # entering/leaving move mode: take the mouse, or let clicks through again
+                set_clickthrough(not mv)
+                cv.config(cursor="fleur" if mv else "")
+                drag["mode"] = mv
+            gr = game_rect(any_window=mv)
+            drag["gr"] = gr
             if gr is None:
                 if shown["v"]:
                     u.ShowWindow(hwnd, 0)
                     shown["v"] = False
-            else:
+            elif not drag["on"]:
                 w = draw(s)
-                gx, gy, gw, gh = gr
-                if CORNER == "top-middle":
-                    x, y = gx + (gw - w) // 2, gy + int(gh * 0.085)
-                elif CORNER == "bottom-middle":
-                    x, y = gx + (gw - w) // 2, gy + gh - H - int(gh * 0.13)
-                else:  # top-right
-                    x, y = gx + gw - w - int(gh * 0.02), gy + int(gh * 0.05)
+                shown["w"] = w
+                x, y = place(w, gr)
                 # topmost, no activation, show
                 u.SetWindowPos(hwnd, wintypes.HWND(-1), x, y, w, H, 0x0010 | 0x0040)
                 shown["v"] = True
         except Exception:
             pass
-        root.after(700, tick)
+        root.after(250 if drag["mode"] else 700, tick)
 
     threading.Thread(target=poll_status, daemon=True).start()
     root.after(300, tick)
