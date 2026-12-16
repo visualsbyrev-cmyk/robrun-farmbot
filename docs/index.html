@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.github.com; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Rob Run Farm Bot: farms your ROB RUN grow room while you sleep (unofficial)</title>
+<meta name="description" content="Free, open-source Windows bot for ROB RUN: it walks to every ready grow table, harvests it and puts the weed in your safe, all night, hands off. It can carry a full bag to the other safes in your house and closes every door behind it. Unofficial fan tool, not made by or linked to Kefir.">
+<link rel="canonical" href="https://visualsbyrev-cmyk.github.io/robrun-farmbot/">
+<meta name="theme-color" content="#08080a">
+<meta name="color-scheme" content="dark">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Rob Run Farm Bot">
+<meta property="og:title" content="Rob Run Farm Bot: your grow room, farmed while you sleep">
+<meta property="og:description" content="Harvests every ready table, banks the weed, closes every door behind it. Free and open source for Windows. Unofficial fan tool, not made by Kefir.">
+<meta property="og:url" content="https://visualsbyrev-cmyk.github.io/robrun-farmbot/">
+<meta property="og:image" content="https://visualsbyrev-cmyk.github.io/robrun-farmbot/img/og.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Rob Run Farm Bot: harvests, deposits and closes every door. Unofficial fan tool.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Rob Run Farm Bot: your grow room, farmed while you sleep">
+<meta name="twitter:description" content="Harvests every ready table, banks the weed, closes every door behind it. Free, open source, unofficial.">
+<meta name="twitter:image" content="https://visualsbyrev-cmyk.github.io/robrun-farmbot/img/og.jpg">
+<meta name="twitter:image:alt" content="Rob Run Farm Bot: harvests, deposits and closes every door. Unofficial fan tool.">
+
+<link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="preload" href="fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/inter-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="#top" aria-label="Rob Run Farm Bot, back to top">
+      <img src="img/icon-180.png" width="34" height="34" alt="">
+      <span>Rob Run <em>Farm Bot</em></span>
+    </a>
+    <nav class="tabrow" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#safety">Safety</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="gh" href="https://github.com/visualsbyrev-cmyk/robrun-farmbot">
+      <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>Source</span>
+    </a>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- 1. hero: headline, the game's item icons floating around it, the app itself (a live demo) below -->
+<section class="hero" id="top">
+  <div class="tiles" aria-hidden="true">
+    <span class="tile t1"><img src="img/icons/bush.webp" width="96" height="96" alt=""></span>
+    <span class="tile t2"><img src="img/icons/cash.webp" width="96" height="96" alt=""></span>
+    <span class="tile t3"><img src="img/icons/deposit_box.webp" width="96" height="96" alt=""></span>
+    <span class="tile t4"><img src="img/icons/safe.webp" width="96" height="96" alt=""></span>
+    <span class="tile t5"><img src="img/icons/cash.webp" width="96" height="96" alt=""></span>
+    <span class="tile t6"><img src="img/icons/bush.webp" width="96" height="96" alt=""></span>
+  </div>
+  <div class="wrap hero-c">
+    <p class="unoff">Unofficial fan tool · not made by or linked to Kefir</p>
+    <h1>Your grow room,<br><em>farmed while you sleep.</em></h1>
+    <p class="lede">It walks to every ready grow table, harvests it and puts the weed in your safe. When that safe is full, it carries the bag to your other safes and closes every door behind it. Free and open source.</p>
+    <div class="dl">
+      <a class="btn-dl" id="dl" href="https://github.com/visualsbyrev-cmyk/robrun-farmbot/releases/latest/download/RobRunFarmBot-Setup.exe">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3zm0 13L10.5 19.6v-7H3zm8.5 1.3L21 21v-8.4h-9.5zm0-15.6v7.3H21V3z"/></svg>
+        <span class="btn-t"><b>Download for Windows</b></span>
+      </a>
+    </div>
+    <p class="alt-dl"><a class="src" href="https://github.com/visualsbyrev-cmyk/robrun-farmbot"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.34c-2.23.48-2.7-1.07-2.7-1.07-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Read every line of the source</a></p>
+    <p class="alt-dl alt2">Prefer no installer? <a id="dl-zip" href="https://github.com/visualsbyrev-cmyk/robrun-farmbot/releases/latest/download/robrun-farmbot.zip">Get the zip</a> <span id="dl-zip-size" hidden></span></p>
+    <ul class="fp" aria-label="Download details">
+      <li id="fp-ver" hidden></li>
+      <li id="fp-size" hidden></li>
+      <li>Windows 10/11 64-bit</li>
+      <li>ROB RUN on Steam</li>
+      <li id="fp-count" hidden></li>
+    </ul>
+  </div>
+
+  <!-- the app, rebuilt here as a live demo (same look and words as the real one; sped up, made-up numbers) -->
+  <div class="wrap">
+    <figure class="appwin">
+      <div class="app" id="app" role="img" aria-label="A sped-up demo of the Rob Run Farm Bot app: the bot walks to ready grow tables, harvests them and deposits the weed into the safe, while the app counts harvests and deposits and lists what it's doing.">
+        <header class="a-bar">
+          <img src="img/icon-180.png" width="22" height="22" alt="">
+          <span class="a-hash" aria-hidden="true">#</span>
+          <span class="a-logo">ROB RUN</span>
+          <span class="a-mini"><span class="a-dot" id="aDot"></span><span id="aMini">Farm bot · stopped</span></span>
+          <nav class="a-tabs" aria-hidden="true">
+            <button type="button" data-atab="farm" aria-selected="true" tabindex="-1">Farm</button>
+            <button type="button" data-atab="settings" aria-selected="false" tabindex="-1">Settings</button>
+            <button type="button" data-atab="base" aria-selected="false" tabindex="-1">Base</button>
+          </nav>
+          <span class="a-btns" aria-hidden="true">
+            <span class="a-ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 11h14v2.4H5z"/></svg></span>
+            <span class="a-ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></span>
+          </span>
+        </header>
+
+        <div class="a-main">
+          <!-- FARM -->
+          <div class="a-dash" data-apane="farm">
+            <div class="a-col">
+              <div class="a-plate a-status">
+                <div class="a-lrow"><span class="a-cap">Farm bot</span><span class="a-chip dim" id="aChip">Stopped</span></div>
+                <div class="a-tbig" id="aState">Stopped</div>
+                <div class="a-hbar" id="aBar"><i></i></div>
+                <div><div class="a-doing" id="aDoing">Ready when you are.</div><p class="a-sub" id="aLastH">&nbsp;</p></div>
+                <div class="a-btnrow">
+                  <button type="button" class="a-btn lime" id="aStart" tabindex="-1">Start farming</button>
+                  <button type="button" class="a-btn" id="aPause" tabindex="-1">Pause</button>
+                  <button type="button" class="a-btn warn" id="aStop" tabindex="-1">Stop</button>
+                </div>
+              </div>
+              <div class="a-tiles">
+                <div class="a-tile" id="aTH"><span class="a-cap">Harvests</span><b id="aVH">0</b></div>
+                <div class="a-tile" id="aTD"><span class="a-cap">Deposits</span><b id="aVD">0</b></div>
+                <div class="a-tile"><span class="a-cap">Bag free</span><b id="aVB">–</b></div>
+                <div class="a-tile"><span class="a-cap">Running</span><b id="aVT">0:00</b></div>
+              </div>
+            </div>
+
+            <div class="a-col">
+              <div class="a-plate a-liveP">
+                <div class="a-lrow"><span class="a-sect">Live view</span><span class="a-cap">demo · your grow room</span></div>
+                <div class="a-view">
+                  <svg class="map" id="map" viewBox="0 0 400 330" aria-hidden="true">
+                    <defs>
+                      <pattern id="fl" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="rgba(255,255,255,.035)"/></pattern>
+                      <radialGradient id="uv" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#c56be8" stop-opacity=".32"/><stop offset="1" stop-color="#c56be8" stop-opacity="0"/></radialGradient>
+                    </defs>
+                    <rect x="14" y="14" width="282" height="302" rx="10" class="room"/>
+                    <rect x="14" y="14" width="282" height="302" rx="10" fill="url(#fl)"/>
+                    <rect x="304" y="14" width="82" height="302" rx="10" class="room side"/>
+                    <path d="M296 146v38" class="doorway"/>
+                    <text x="345" y="36" class="lbl">SAFE ROOM</text>
+                    <text x="26" y="34" class="lbl">GROW ROOM</text>
+                    <g id="mapTables"></g>
+                    <g transform="translate(345 166)"><rect x="-17" y="-17" width="34" height="34" rx="6" class="safebox"/><path d="M-9-3h18M-9 3h18" class="safelines"/><circle r="3.2" cx="6" cy="-9" class="safeknob"/></g>
+                    <path id="trail" class="trail" d=""/>
+                    <g id="bot"><circle r="15" class="ping"/><path d="M0 0 L26 -10 A28 28 0 0 1 26 10Z" class="cone"/><circle r="7" class="me"/></g>
+                  </svg>
+                  <span class="a-chip gr a-live" id="aLive">● Live</span>
+                </div>
+              </div>
+              <div class="a-plate a-safe">
+                <span class="a-cap">Large safe</span><span class="a-cap right" id="aSafeSeen">not opened yet</span>
+                <div class="a-money" id="aSafe">$0</div>
+                <div class="right"><span class="a-cap">This session</span><b id="aEarned">$0</b></div>
+              </div>
+            </div>
+
+            <div class="a-col">
+              <div class="a-plate a-actP">
+                <div class="a-lrow"><span class="a-sect">Activity</span><span class="a-btn a-fake">Full log</span></div>
+                <ul class="a-feed" id="aFeed"><li class="none">Nothing yet.</li></ul>
+              </div>
+              <p class="a-fine">Unofficial fan tool, not made by Kefir. Use at your own risk.</p>
+            </div>
+          </div>
+
+          <!-- SETTINGS (what the real Settings tab has) -->
+          <div class="a-page" data-apane="settings" hidden>
+            <div class="a-plate a-set">
+              <span class="a-sect">Timing</span>
+              <div class="a-srow"><span><span class="l">Stop after</span><span class="h">Harvests before it stops by itself</span></span><span class="a-num"><b>500</b><span>harvests</span></span></div>
+              <div class="a-srow"><span><span class="l">Bag check every</span><span class="h">Opens your bag to count free slots</span></span><span class="a-num"><b>10</b><span>harvests</span></span></div>
+              <div class="a-srow"><span><span class="l">Go to the safe below</span><span class="h">Free bag slots</span></span><span class="a-num"><b>3</b><span>slots</span></span></div>
+            </div>
+            <div class="a-plate a-set">
+              <span class="a-sect">Behaviour</span>
+              <div class="a-chk"><i class="on"></i><span><span class="l">Fast harvests</span><span class="h">Move on as soon as Harvest greys out</span></span></div>
+              <div class="a-chk"><i class="on"></i><span><span class="l">Bank while waiting</span><span class="h">Deposit when nothing is ready</span></span></div>
+              <div class="a-chk"><i class="on"></i><span><span class="l">Check far tables</span><span class="h">Walk round the tables it can't see</span></span></div>
+            </div>
+            <div class="a-plate a-set wide">
+              <span class="a-sect">Keybinds</span>
+              <p class="a-sub">The bot presses these keys in ROB RUN for you, so they have to match your game's controls.</p>
+              <div class="a-keys">
+                <div class="a-krow"><span class="l">Interact</span><span class="a-keycap">E</span></div>
+                <div class="a-krow"><span class="l">Inventory</span><span class="a-keycap">TAB</span></div>
+                <div class="a-krow"><span class="l">Forward</span><span class="a-keycap">W</span></div>
+                <div class="a-krow"><span class="l">Quick transfer</span><span class="a-keycap">CTRL</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- BASE -->
+          <div class="a-page" data-apane="base" hidden>
+            <div class="a-plate">
+              <span class="a-sect">Your base</span>
+              <p class="a-sub">The bot learns your base by itself while it farms: how your building sits on the minimap, where your tables are, and where your safe is.</p>
+              <div class="a-facts">
+                <div class="a-tile"><span class="a-cap">Tables</span><b>6</b></div>
+                <div class="a-tile yes"><span class="a-cap">Safe</span><b>Found</b></div>
+                <div class="a-tile yes"><span class="a-cap">Map</span><b>Learned</b></div>
+                <div class="a-tile"><span class="a-cap">Grow time</span><b>30 min</b></div>
+              </div>
+            </div>
+            <div class="a-plate">
+              <span class="a-sect">Your other safes</span>
+              <p class="a-sub">When the safe in your grow room is full, the bot can carry the weed to other safes in your house. It only goes with a <b>full bag</b>, and it <b>closes every door behind it</b>.</p>
+              <div class="a-facts two">
+                <div class="a-tile"><span class="a-cap">Doors</span><b>3</b></div>
+                <div class="a-tile yes"><span class="a-cap">Safes</span><b>6</b></div>
+              </div>
+              <div class="a-btnrow"><span class="a-btn lime a-fake">Record it again</span><span class="a-btn a-fake">Try it</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption>The app, running a <b>sped-up demo</b> right here: 30 minutes of farming every 25 seconds, made-up numbers. Try its buttons and tabs.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- 2. numbers from a real night -->
+<section class="sec stats-sec" aria-label="A real night">
+  <div class="wrap">
+    <ul class="stats">
+      <li><b>118</b><span>harvests in one night, 10 hours, hands off</span></li>
+      <li><b>11.7<small>/h</small></b><span>harvests an hour. Six tables can give about 12</span></li>
+      <li><b>~1 min</b><span>from a table being ready to harvested</span></li>
+      <li><b>0</b><span>doors left open. Each one is checked shut on screen</span></li>
+    </ul>
+    <p class="fine stats-n">From the author's base: 6 grow tables with UV lamps, one full night in December 2026.</p>
+  </div>
+</section>
+
+<!-- 3. how it works: three live widgets -->
+<section class="sec" id="how" aria-labelledby="how-h">
+  <div class="wrap">
+    <div class="sec-h">
+      <h2 class="lab" id="how-h"><span class="pn">How it works</span></h2>
+      <span class="pw">Live demos · sped up</span>
+    </div>
+
+    <div class="widgets">
+      <article class="wid c-lime">
+        <p class="feat-k">Timetable</p>
+        <h3>Knows when every table is ready</h3>
+        <p class="wid-p">It remembers each table it harvests and learns how long they take to regrow, then walks straight to the one that's due. No waiting a fixed time, no touring the room.</p>
+        <div class="w-box">
+          <ul class="tt" id="tt" aria-hidden="true"></ul>
+          <p class="w-foot"><span class="w-dot"></span><span id="ttNote">Waiting for the next table</span></p>
+        </div>
+      </article>
+
+
+
+      <article class="wid c-blue">
+        <p class="feat-k">Deposits</p>
+        <h3>Only weed goes in the safe</h3>
+        <p class="wid-p">It moves your weed one stack at a time. If a full safe pushes one of its own items into your bag, the bot puts it straight back and tries the next safe.</p>
+        <div class="w-box">
+          <div class="inv" aria-hidden="true">
+            <div class="grid"><span class="g-cap">Your bag</span><div class="cells" id="bag"></div></div>
+            <div class="grid"><span class="g-cap">Large safe</span><div class="cells" id="vault"></div></div>
+          </div>
+          <p class="w-foot"><span class="w-dot"></span><span id="dNote">Moving the weed</span></p>
+        </div>
+      </article>
+
+      <article class="wid wide c-orange">
+        <div class="wid-t">
+        <p class="feat-k">Your other safes</p>
+        <h3>Closes every door behind it</h3>
+        <p class="wid-p">With a full bag it walks the way you showed it once. It shuts each door behind it and checks the prompt says <b>Open</b> again before it moves on. An open door lets raiders in.</p>
+        <p class="wid-p fine">It only makes the trip when the safe in your grow room is full and so is your bag.</p>
+        </div>
+        <div class="w-box">
+          <div class="route" id="route" aria-hidden="true">
+            <div class="r-track"><i class="r-fill" id="rFill"></i></div>
+            <div class="r-stops">
+              <span class="r-stop room">Grow room</span>
+              <span class="r-door" data-door="0"><i></i><em>Door</em></span>
+              <span class="r-stop">Yard</span>
+              <span class="r-door" data-door="1"><i></i><em>Front door</em></span>
+              <span class="r-stop">House</span>
+              <span class="r-door" data-door="2"><i></i><em>Door</em></span>
+              <span class="r-stop safes"><span class="r-safes"><img src="img/icons/safe.webp" width="28" height="28" alt=""><img src="img/icons/safe.webp" width="28" height="28" alt=""><img src="img/icons/safe.webp" width="28" height="28" alt=""></span>Your safes</span>
+            </div>
+            <span class="r-bot" id="rBot"></span>
+          </div>
+          <div class="prompt" id="prompt" aria-hidden="true"><span class="p-h">DOOR</span><span class="p-b"><kbd>E</kbd><span id="pBtn">Open</span></span></div>
+          <p class="w-foot"><span class="w-dot"></span><span id="rNote">Bag full: taking it to the house</span></p>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- 4. features -->
+<section class="sec" id="features" aria-labelledby="features-h">
+  <div class="wrap">
+    <div class="sec-h">
+      <h2 class="lab" id="features-h"><span class="pn">What it does</span></h2>
+      <span class="pw">Learns your base by itself</span>
+    </div>
+
+    <div class="feats">
+      <article class="feat c-lime">
+        <p class="feat-k">Farm</p>
+        <h3>Harvests on a timetable</h3>
+        <ul>
+          <li>Remembers every spot it harvested from and learns your regrow time (about 31 min with UV lamps).</li>
+          <li>Tells ready from growing by the icon's check or clock, even under purple grow lights.</li>
+          <li>Moves on as soon as Harvest greys out (~7 s), and walks round far tables it can't see.</li>
+        </ul>
+      </article>
+
+      <article class="feat c-blue">
+        <p class="feat-k">Safe</p>
+        <h3>Banks the weed</h3>
+        <ul>
+          <li>Deposits while nothing is ready, so your bag never fills up mid-round.</li>
+          <li><b>Teach my safe</b> once and it walks straight there.</li>
+          <li>Reads your safe's value, and stops when the safe and bag are both full instead of wasting harvests.</li>
+        </ul>
+      </article>
+
+      <article class="feat c-orange">
+        <p class="feat-k">House</p>
+        <h3>Your other safes, doors shut</h3>
+        <ul>
+          <li><b>Record the way</b> once: walk from your grow room to your safes, press <kbd>F8</kbd> at the last one</li>
+          <li>It only goes with a full bag, and checks every door shut on screen.</li>
+          <li><kbd>F8</kbd> during a trip closes the open door first.</li>
+        </ul>
+      </article>
+
+      <article class="feat c-grey">
+        <p class="feat-k">Learns</p>
+        <h3>Fits your setup</h3>
+        <ul>
+          <li>Finds your grow room, tables and safe on the minimap while it farms.</li>
+          <li>Measures your mouse sensitivity with the compass, and times its own steps so trips get quicker.</li>
+          <li>Uses your keybinds for everything it presses.</li>
+        </ul>
+      </article>
+
+      <article class="feat c-green">
+        <p class="feat-k">App</p>
+        <h3>Watch it work</h3>
+        <ul>
+          <li>Start, pause and stop, with what it's doing in plain words.</li>
+          <li>A live view of what the bot sees, your harvests and your safe's value.</li>
+          <li>A small click-through strip on the game shows the same while you're in it.</li>
+        </ul>
+      </article>
+
+      <article class="feat c-red">
+        <p class="feat-k">Extras</p>
+        <h3>Built to run all night</h3>
+        <ul class="tags">
+          <li><kbd>F8</kbd> stops it anywhere</li><li><kbd>Pause</kbd> pauses</li><li>Gets unstuck</li><li>Any 16:9 size</li>
+          <li>Auto-updates</li><li>Keeps your disk small</li><li>Your keybinds</li><li>Forget my base</li><li>Open source</li>
+        </ul>
+        <p class="feat-n">It stops and tells you why when something's off: safe and bag full, wrong keybind, wrong resolution, or a door it can't see shut.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- 5. install -->
+<section class="sec" id="install" aria-labelledby="install-h">
+  <div class="wrap">
+    <div class="sec-h">
+      <h2 class="lab" id="install-h"><span class="pn">Install in 3 steps</span></h2>
+      <span class="pw">About 5 minutes, once</span>
+    </div>
+
+    <ol class="steps">
+      <li class="step">
+        <span class="n" aria-hidden="true">1</span>
+        <h3>Run Setup</h3>
+        <p>Run <code id="setup-name">RobRunFarmBot-Setup.exe</code>. The first time it downloads Python and a few packages (needs internet), then adds <b>Rob Run Farm Bot</b> to your Start menu. No admin rights needed.</p>
+      </li>
+      <li class="step">
+        <span class="n" aria-hidden="true">2</span>
+        <h3>"Windows protected your PC"?</h3>
+        <p>Click <span class="ui">More info</span> then <span class="ui">Run anyway</span>. Windows shows this because the installer isn't code-signed (<a href="#antivirus">why</a>).</p>
+      </li>
+      <li class="step">
+        <span class="n" aria-hidden="true">3</span>
+        <h3>Stand in your grow room</h3>
+        <p>In ROB RUN pick <b>Borderless Windowed</b> and a normal <b>16:9</b> resolution, walk into your grow room and press <b>Start farming</b>. The first time it asks for your keybinds.</p>
+      </li>
+    </ol>
+
+    <div class="keys-plate">
+      <h3 class="cap-h">Controls</h3>
+      <dl class="keys">
+        <div><dt><kbd>F8</kbd></dt><dd>Stop the bot, from anywhere, even in the game</dd></div>
+        <div><dt><kbd>Pause</kbd></dt><dd>Pause and resume (the Pause/Break key)</dd></div>
+        <div><dt><span class="ui">Teach my safe</span></dt><dd>Base tab: stand at your safe once so the bot walks straight there</dd></div>
+        <div><dt><span class="ui">Record the way</span></dt><dd>Base tab: show it the way to the other safes in your house</dd></div>
+        <div><dt><span class="ui">Deposit now</span></dt><dd>Farm tab: walk to the safe and put the weed in right away</dd></div>
+      </dl>
+      <p class="fine">Prefer no installer? Unzip <a href="https://github.com/visualsbyrev-cmyk/robrun-farmbot/releases/latest/download/robrun-farmbot.zip">the zip</a> and double-click <code>install.bat</code>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 6. safety -->
+<section class="sec" id="safety" aria-labelledby="safety-h">
+  <div class="wrap">
+    <div class="sec-h">
+      <h2 class="lab" id="safety-h"><span class="pn">Does it change the game?</span></h2>
+      <span class="pw">It plays it, like you would</span>
+    </div>
+
+    <div class="safe-grid">
+      <div class="plate safe">
+        <p class="big-no">No.</p>
+        <p class="safe-intro">It looks at the screen and presses your keys, the way a player does. Nothing in the game is changed.</p>
+        <ul class="ticks">
+          <li>It reads screenshots of the game window: the table icons, the minimap, the prompts, your bag and your safe. It never opens, reads, injects into or changes the game process, its files, its memory or its network traffic.</li>
+          <li>It presses keys and moves the mouse through Windows, using your own keybinds.</li>
+          <li>Screenshots stay on your PC, and only the newest three runs are kept.</li>
+          <li>It closes and checks every door it opens. If it can't see a door shut, it stops and tells you.</li>
+        </ul>
+      </div>
+
+      <div class="safe-side">
+        <div class="plate note c-red">
+          <h3 class="cap-h">Use it at your own risk</h3>
+          <p>This is a bot: it plays for you. Botting may be against ROB RUN's rules and could get your account banned. Nobody can promise it won't.</p>
+        </div>
+        <div class="plate note c-orange">
+          <h3 class="cap-h">Hands off while it farms</h3>
+          <p>It uses your real keyboard and mouse and briefly brings the game to the front when it moves, so leave the PC alone. Watching something on a second screen is fine.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- privacy + antivirus -->
+<section class="sec" aria-label="Privacy and antivirus warnings">
+  <div class="wrap twin">
+    <div id="privacy" class="anchor">
+      <div class="sec-h">
+        <h2 class="lab"><span class="pn">Privacy</span></h2>
+        <span class="pw">Collects nothing</span>
+      </div>
+      <div class="plate prose">
+        <p>The bot collects nothing. There are no accounts, no analytics and no tracking. It only goes online:</p>
+        <ul>
+          <li>to GitHub, to check for and download updates of the bot itself (you can turn this off);</li>
+          <li>and during setup, to download Python and the packages it needs.</li>
+        </ul>
+        <p>What it learns about your base, your settings and its screenshots stay on your PC, and are kept when it updates.</p>
+        <p class="fine">This website only asks GitHub's public API for the latest version and the download count. No cookies, no trackers, no fonts or scripts from other sites.</p>
+      </div>
+    </div>
+
+    <div id="antivirus" class="anchor">
+      <div class="sec-h">
+        <h2 class="lab"><span class="pn">"Virus detected"?</span></h2>
+        <span class="pw">A guess, not a virus</span>
+      </div>
+      <div class="plate prose">
+        <p>Some antivirus programs flag tools like this by guesswork, because it presses keys for you and runs setup scripts. Windows Defender with current signatures finds nothing in the installer or the zip, and every line of the source is on <a href="https://github.com/visualsbyrev-cmyk/robrun-farmbot">GitHub</a>.</p>
+        <p><b>Don't turn your antivirus off.</b> If you trust this download, allow just this one file: in Windows Security open <i>Protection history</i>, open the blocked item and choose <b>Actions › Allow on device</b>.</p>
+        <p class="fine">Releases aren't code-signed yet. That's also why Windows shows "Windows protected your PC" when you run Setup.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7. faq -->
+<section class="sec" id="faq" aria-labelledby="faq-h">
+  <div class="wrap">
+    <div class="sec-h">
+      <h2 class="lab" id="faq-h"><span class="pn">FAQ</span></h2>
+      <span class="pw">Asked a lot</span>
+    </div>
+
+    <div class="faq-grid">
+    <div class="faq">
+      <details>
+        <summary>Is it free?</summary>
+        <p>Yes. It's free and open source. No accounts, no paid version.</p>
+      </details>
+      <details>
+        <summary>Will I get banned?</summary>
+        <p>Nobody can promise you won't. It never touches the game's files, memory or network, but it does play for you, and botting may be against ROB RUN's rules. Use it at your own risk.</p>
+      </details>
+      <details>
+        <summary>Does it work in my base?</summary>
+        <p>Yes, if you have grow tables. It learns where your building sits on the minimap, where your tables are and how long they take to regrow from its first harvests, so the first few are a bit slower. Show it your safe once with <b>Teach my safe</b>. Moved base? Press <b>Forget my base</b> on the Base tab.</p>
+      </details>
+      <details>
+        <summary>What do I need?</summary>
+        <p>Windows 10 or 11 (64-bit), ROB RUN on Steam in <b>Borderless Windowed</b> mode, and a normal 16:9 resolution such as 1920×1080 or 2560×1440. Stretched resolutions aren't supported.</p>
+      </details>
+      <details>
+        <summary>When does it go to my other safes?</summary>
+        <p>Only when the safe in your grow room is full and your bag is full too, not after every few harvests. It walks the way you recorded, closes every door behind it, fills your safes in order, and comes back to farm.</p>
+      </details>
+      <details>
+        <summary>How do updates work?</summary>
+        <p>When a new version is out, an <b>Update</b> button shows in the app's title bar. One click downloads it, checks it against GitHub's checksum (and refuses it if it doesn't match), installs it and reopens the app. Your settings and learned base are kept.</p>
+      </details>
+      <details>
+        <summary>How do I stop or uninstall it?</summary>
+        <p>Press <kbd>F8</kbd> anywhere, or <b>Stop</b> in the app. To remove it: Windows Settings → Apps → Installed apps → Rob Run Farm Bot → Uninstall.</p>
+      </details>
+    </div>
+
+    <aside class="cta" aria-label="Download">
+      <p class="cta-k">Ready to farm while you sleep?</p>
+      <a class="btn-dl btn-sm" id="dl2" href="https://github.com/visualsbyrev-cmyk/robrun-farmbot/releases/latest/download/RobRunFarmBot-Setup.exe">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M10.5 3h3v9.4l3.4-3.4 2.1 2.1-7 7-7-7 2.1-2.1 3.4 3.4z"/><path fill="currentColor" d="M4 19h16v3H4z"/></svg>
+        <span class="btn-t"><b>Download for Windows</b></span>
+      </a>
+      <p class="fine">Windows 10/11 64-bit · Free · open source</p>
+      <p class="fine cta-unoff">Unofficial fan tool, not made by Kefir.</p>
+    </aside>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- 8. footer -->
+<footer class="foot">
+  <div class="wrap foot-grid">
+    <div>
+      <p class="foot-brand"><img src="img/favicon-32.png" width="22" height="22" alt=""> Rob Run Farm Bot</p>
+      <p class="foot-unoff">An unofficial fan tool. Not made by, affiliated with or endorsed by Kefir, the makers of ROB RUN. No game logos are used. The item icons are ROB RUN's own, © Kefir, shown to identify the items.</p>
+    </div>
+    <ul class="foot-links">
+      <li><a href="https://github.com/visualsbyrev-cmyk/robrun-farmbot">Source on GitHub</a></li>
+      <li><a href="https://github.com/visualsbyrev-cmyk/robrun-farmbot/releases">Releases</a></li>
+      <li><a href="#privacy">Privacy</a></li>
+      <li><a href="https://visualsbyrev-cmyk.github.io/rob-run-overlay/">Rob Run Overlay</a></li>
+    </ul>
+    <div class="foot-credits">
+      <p>Same look as <a href="https://visualsbyrev-cmyk.github.io/rob-run-overlay/">Rob Run Overlay</a>, the wipe companion.</p>
+      <p>Font: Inter (<a href="fonts/LICENSE-inter.txt">SIL OFL 1.1</a>), bundled with its license.</p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

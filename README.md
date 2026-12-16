@@ -6,6 +6,8 @@ settings, and watch what it's doing.
 
 **[⬇ Download the installer (Windows)](https://github.com/visualsbyrev-cmyk/robrun-farmbot/releases/latest/download/RobRunFarmBot-Setup.exe)**
 
+**Website:** <https://visualsbyrev-cmyk.github.io/robrun-farmbot/> (see it work, live demos)
+
 ## Install (once, about 5 minutes)
 
 1. Run **RobRunFarmBot-Setup.exe**.
@@ -227,6 +229,7 @@ and in each only the last ~30 minutes of everyday screenshots. Every harvest, ba
 | `bench.py` | Timing benchmarks for every detector, on frames saved in `runs\` |
 | `templates/` | Image templates cut from 2560x1440 screenshots |
 | `windowpilot/` | The WindowPilot app (Electron + Python engine) |
+| `docs/` | The website (GitHub Pages; not part of the installer or zip) |
 | `AGENTS.md` / `CLAUDE.md` | Instructions for an AI agent setting up, recalibrating or fixing the bot |
 
 ## Game facts the bot relies on
