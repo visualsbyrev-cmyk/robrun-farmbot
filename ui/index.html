@@ -110,6 +110,7 @@ section[hidden]{display:none!important}
 .doing{font-weight:600}
 .err{display:none;border-left:2px solid var(--red);background:rgba(255,107,107,.08);border-radius:0 10px 10px 0;padding:8px 10px;color:#ffb0b0;font-size:12.5px}
 .err.show{display:block}
+.err button{margin-top:8px;min-height:26px;font-size:12px}
 .status .btnrow button{flex:1 1 auto}
 
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -227,7 +228,7 @@ ol.steps b{font-weight:700}
         <div class="tbig" id="state">Stopped</div>
         <div class="hbar" id="bar"><i></i></div>
         <div><div class="doing" id="doing">Ready when you are.</div><p class="sub" id="lastH">&nbsp;</p></div>
-        <div class="err" id="err"></div>
+        <div class="err" id="err"><div id="errText"></div><button type="button" id="errReport">Make a bug report</button></div>
         <div class="btnrow">
           <button type="button" class="lime" id="bStart">Start farming</button>
           <button type="button" id="bPause" disabled>Pause</button>
@@ -266,7 +267,7 @@ ol.steps b{font-weight:700}
 
     <div class="col">
       <div class="plate actP">
-        <div class="lrow"><span class="sect">Activity</span><button type="button" id="bLog">Full log</button></div>
+        <div class="lrow"><span class="sect">Activity</span><span class="btnrow" style="margin:0"><button type="button" id="bReport">Bug report</button><button type="button" id="bLog">Full log</button></span></div>
         <ul class="feed" id="feed"><li class="none">Nothing yet.</li></ul>
       </div>
       <p class="fine">Unofficial fan tool, not made by Kefir. Use at your own risk.</p>
@@ -343,7 +344,7 @@ ol.steps b{font-weight:700}
   <div class="btnrow" style="justify-content:flex-end"><button type="button" id="mNo">Cancel</button><button type="button" class="warn" id="mYes">Confirm</button></div>
 </div></div>
 <div class="back" id="logBack"><div class="panel" style="max-width:none;width:min(1000px,94vw);height:84vh;display:flex;flex-direction:column;gap:10px">
-  <div class="lrow"><span class="sect">Full log</span><button type="button" id="logClose">Close</button></div>
+  <div class="lrow"><span class="sect">Full log</span><span class="btnrow" style="margin:0"><button type="button" id="logReport">Make a bug report</button><button type="button" id="logClose">Close</button></span></div>
   <pre id="logText" style="flex:1;min-height:0;overflow:auto;margin:0;padding:10px;border-radius:10px;background:rgba(0,0,0,.35);border:1px solid var(--line);font:11.5px/1.45 Consolas,monospace;color:#d9d6e2;user-select:text;white-space:pre-wrap"></pre>
 </div></div>
 <div class="back" id="updBack"><div class="panel" style="max-width:520px">
@@ -518,7 +519,7 @@ function render(s) {
   if (S && running) bits.push(S.next_s === 0 ? "a table is due now" : S.next_s != null ? `next table due in ${fmtTime(S.next_s)}` : "");
   if (s.per_hour != null) bits.push(`${s.per_hour} harvests/hour`);
   $("lastH").textContent = bits.filter(Boolean).join(" · ") || " ";
-  $("err").textContent = s.error || ""; $("err").classList.toggle("show", !!s.error);
+  $("errText").textContent = s.error || ""; $("err").classList.toggle("show", !!s.error);
 
   const pop = (key, tile, v) => { if (last[key] !== undefined && v > last[key]) { $(tile).classList.remove("pop"); void $(tile).offsetWidth; $(tile).classList.add("pop"); } last[key] = v; };
   $("vH").textContent = s.harvests; pop("h", "tH", s.harvests);
@@ -670,6 +671,12 @@ $("bLog").onclick = async () => {
   $("logBack").classList.add("show"); $("logText").scrollTop = $("logText").scrollHeight;
 };
 $("logClose").onclick = () => $("logBack").classList.remove("show");
+async function report() {
+  $("logBack").classList.remove("show");
+  if (!await ask("Make a bug report?", "Puts the bot's logs, your settings, what it learned about your base and screenshots from the last minutes into one zip on your Desktop, small enough for Discord. <b>The screenshots show your game</b>: your name, the chat and your base. Nothing is sent, you choose who gets it.", "Make it")) return;
+  toast("Making the report…"); const r = await api("/api/bug_report", {}); toast(r.msg, !r.ok);
+}
+$("bReport").onclick = report; $("errReport").onclick = report; $("logReport").onclick = report;
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("logBack").classList.remove("show"); });
 poll(); frames();
 </script>

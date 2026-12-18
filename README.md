@@ -65,6 +65,10 @@ only: a gate says "Press" both ways, so the bot can't tell if it's shut.
   swaps when you quick-transfer into a full safe), the bot puts it straight back.
 - If the bot gets stuck it walks back into the grow room and tries again; the **Activity** list in the
   app shows what it's doing, and **Full log** has every detail.
+- **Something went wrong?** Press **Bug report** next to Activity: it puts one zip on your Desktop with the
+  logs, your settings, what the bot learned about your base and the last minutes of game screenshots, small
+  enough for Discord. Nothing is sent by itself. The screenshots show your name, the chat and your base, so
+  only give it to someone you trust.
 - Unofficial fan tool, not made by or linked to Kefir. Botting may be against the game's rules:
   **use it at your own risk.**
 
@@ -170,7 +174,8 @@ Double-click **ROB RUN Farm Bot** on your desktop (or `Open App.bat`). In the ap
 - **Start farming / Pause / Stop / Deposit now**
 - **Status**: what the bot is doing, harvests, deposits, free bag slots, running time
 - **Live view**: the bot's latest screenshot, every 2 seconds (Farm tab, next to Activity)
-- **Activity**: harvests, deposits, safe trips and problems, in plain words (**Full log** for everything)
+- **Activity**: harvests, deposits, safe trips and problems, in plain words (**Full log** for everything,
+  **Bug report** for one zip to send when something went wrong)
 - **Large safe**: the safe's $ value from the last time the bot had it open (read with Windows' built-in OCR)
 - **Settings**: wait time, how often to walk round the tables, bag checks, when to deposit, when to stop.
   Saved in `settings.json`; used the next time you press Start

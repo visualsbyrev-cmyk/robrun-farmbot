@@ -27,6 +27,7 @@ RUNS = os.path.join(HERE, "runs")
 LOG = os.path.join(RUNS, "live.log")
 ERR = os.path.join(RUNS, "live.err")
 CONTROL = os.path.join(RUNS, "control.txt")
+OLD_LOGS = os.path.join(RUNS, "old_logs")     # the last few sessions' logs, for bug reports
 SETTINGS = os.path.join(HERE, "settings.json")
 LEARNED = os.path.join(HERE, "learned.json")
 UI = os.path.join(HERE, "ui", "index.html")
@@ -117,6 +118,24 @@ def bot_args(s, extra=()):
     return a + list(extra)
 
 
+def keep_old_log(n=5):
+    """Starting the bot empties live.log: put the last one aside first (the newest n stay)."""
+    for src in (LOG, ERR):
+        try:
+            if os.path.getsize(src) > 0:
+                os.makedirs(OLD_LOGS, exist_ok=True)
+                when = time.strftime("%Y%m%d-%H%M%S", time.localtime(os.path.getmtime(LOG)))
+                shutil.copyfile(src, os.path.join(OLD_LOGS, when + os.path.splitext(src)[1]))
+        except OSError:
+            pass
+    for ext in (".log", ".err"):
+        for f in sorted(glob.glob(os.path.join(OLD_LOGS, "*" + ext)))[:-n]:
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+
+
 class Bot:
     def __init__(self):
         self.proc = None
@@ -135,6 +154,7 @@ class Bot:
                 return False, "Finish recording the way to your safes first."
             open(CONTROL, "w").write("run")
             env = dict(os.environ, PYTHONUNBUFFERED="1", ROBRUN_CONTROL=CONTROL, ROBRUN_APP_PID=str(os.getpid()))
+            keep_old_log()
             out, err = open(LOG, "w", encoding="utf-8"), open(ERR, "w", encoding="utf-8")
             self.proc = subprocess.Popen([PY, os.path.join(HERE, "run.py")] + bot_args(load_settings(), extra),
                                          cwd=HERE, env=env, stdout=out, stderr=err,
@@ -454,6 +474,35 @@ def schedule_info():
                 "due_now": len(sc.due_tables(now, slack_s=0))}
     except Exception:
         return None
+
+
+def game_window():
+    """Size of the game's picture ("1920 x 1080"), or why there isn't one."""
+    import win32gui
+    h = win32gui.FindWindow(None, "ROB RUN")
+    if not h:
+        return "not open"
+    if win32gui.IsIconic(h):
+        return "minimized"
+    return "{2} x {3}".format(*win32gui.GetClientRect(h))
+
+
+def bug_report():
+    """Make the zip and show it in Explorer. (ok, message)."""
+    import bugreport
+    s = status()
+    facts = {"version": UPDATE["current"], "installed": INSTALLED, "state": s["state"], "mode": BOT.mode,
+             "harvests": s.get("harvests"), "error": s.get("error"), "game": None, "other_safes": None}
+    try:
+        import learned  # status() just re-read it
+        facts["game"] = game_window()
+        facts["other_safes"] = route_summary(learned.storage_route())
+    except Exception as e:
+        facts["game"] = facts["game"] or f"{type(e).__name__}: {e}"
+    wp = read(os.path.join(os.path.expanduser("~"), ".windowpilot", "token")).strip()
+    path = bugreport.make(HERE, facts, secrets=(TOKEN, wp))
+    bugreport.show(path)
+    return True, f"Saved on your Desktop: {os.path.basename(path)} ({os.path.getsize(path) / 1e6:.1f} MB)"
 
 
 def forget_base():
@@ -861,6 +910,12 @@ class H(BaseHTTPRequestHandler):
                 ok, msg = teach_safe()
             except Exception as e:
                 ok, msg = False, f"Couldn't save the safe: {e}"
+            return self.send(200, {"ok": ok, "msg": msg})
+        if p == "/api/bug_report":
+            try:
+                ok, msg = bug_report()
+            except Exception as e:
+                ok, msg = False, f"Couldn't make the report: {e}"
             return self.send(200, {"ok": ok, "msg": msg})
         if p == "/api/forget_base":
             if BOT.running():
