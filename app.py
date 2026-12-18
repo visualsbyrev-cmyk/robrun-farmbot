@@ -456,6 +456,15 @@ def schedule_info():
         return None
 
 
+def forget_base():
+    """New wipe or moved base: forget everything that only fits the old one. The harvest timetable counts too:
+    it holds the old tables' spots, and the bot would walk to them. The last copies stay as .bak files."""
+    for f in (LEARNED, os.path.join(HERE, "schedule.json")):
+        if os.path.exists(f):
+            shutil.copy(f, f + ".bak")
+            os.remove(f)
+
+
 def teach_safe():
     """The player stands at their safe with the LARGE SAFE prompt showing: record that spot and facing
     (minimap + compass) as the safe, so the bot never has to search for it by sight. Screenshot only."""
@@ -856,9 +865,12 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/forget_base":
             if BOT.running():
                 return self.send(200, {"ok": False, "msg": "Stop the bot first."})
-            if os.path.exists(LEARNED):
-                shutil.copy(LEARNED, LEARNED + ".bak")
-                os.remove(LEARNED)
+            if RECORDER.busy():
+                return self.send(200, {"ok": False, "msg": "Finish recording the way to your safes first."})
+            try:
+                forget_base()
+            except OSError as e:
+                return self.send(200, {"ok": False, "msg": f"Couldn't forget it: {e}"})
             return self.send(200, {"ok": True})
         self.send(404, {})
 

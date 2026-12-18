@@ -331,8 +331,8 @@ ol.steps b{font-weight:700}
       <p class="sub" id="recNote" style="margin:8px 0 0"></p>
     </div>
     <div class="plate">
-      <span class="sect">Moved base?</span>
-      <p class="sub" style="margin:4px 0 12px">Forget the old one and the bot learns the new one from its next harvests and safe trip.</p>
+      <span class="sect">New wipe or moved base?</span>
+      <p class="sub" style="margin:4px 0 12px">Do this first, or the bot walks to where your old tables were. It then learns the new base by itself.</p>
       <button type="button" class="warn" id="bForget">Forget my base</button>
     </div>
   </section>
@@ -661,7 +661,7 @@ $("bRouteForget").onclick = async () => {
   const r = await api("/api/route_forget", {}); toast(r.ok ? "Way forgotten" : r.msg, !r.ok);
 };
 $("bForget").onclick = async () => {
-  if (!await ask("Forget your base?", "The bot forgets where your <b>tables</b> and <b>safe</b> are and learns them again from its next harvests.", "Forget it")) return;
+  if (!await ask("Forget your base?", "The bot forgets your <b>tables and their timing</b>, your <b>safe</b> and the <b>way to your other safes</b>, and learns them again at your new base. Your settings stay.", "Forget it")) return;
   const r = await api("/api/forget_base", {}); toast(r.ok ? "Base forgotten" : r.msg, !r.ok);
 };
 $("bLog").onclick = async () => {

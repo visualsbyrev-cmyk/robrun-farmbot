@@ -28,7 +28,7 @@ Show it your safe once: stop the bot, stand in front of your safe (LARGE SAFE pr
 then in the app: Base > Teach my safe.
 
 The first few harvests are slower while it learns where your tables and safe are.
-Moved base? In the app: Base > Forget my base.
+New wipe or moved base? In the app: Base > Forget my base.
 
 "Virus detected"? A false positive from heuristics (it presses keys for you).
 Don't turn your antivirus off: allow just this file
