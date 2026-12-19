@@ -536,7 +536,7 @@ def teach_safe():
         return False, "Couldn't take a screenshot of the game (is it minimized?)."
     img = got[0]
     if not (inventory.safe_prompt(img) or inventory.safe_open(img)):
-        return False, "Stand right in front of your safe so its LARGE SAFE prompt shows, then press Teach again."
+        return False, "Stand close enough to see LARGE SAFE or LARGE NIGHTSTAND with Open, then press Teach again."
     h = compass_heading(img)
     if h is None:  # no N on the compass: use the minimap outline (needs the map rotation learned)
         o = minimap.outline(img)
@@ -557,7 +557,7 @@ def teach_safe():
     if p is None:
         return False, "Couldn't read your position on the minimap."
     learned.add_safe(p, h, [])
-    return True, "Safe saved. The bot will walk straight to it."
+    return True, "Storage saved. The bot will walk straight to it."
 
 
 def taken_at(f):

@@ -1048,7 +1048,7 @@ class Bot:
 
     async def goto_safe_map(self) -> bool:
         """Walk to the safe using the minimap: via the doorway point, then the safe spot, then face west
-        until the LARGE SAFE prompt shows. Points measured from successful trips (minimap px)."""
+        until the storage prompt shows. Points measured from successful trips (minimap px)."""
         sf = learned.safe()
         if sf is None and learned.usual_safe() is not None:
             print("  nav: safe not taught yet, trying where it stands in every grow room")
@@ -1085,14 +1085,14 @@ class Bot:
         return False
 
     async def open_safe_here(self) -> bool:
-        """The LARGE SAFE prompt was just seen: press E right away (it flickers while the character
+        """The storage prompt was just seen: press E right away (it flickers while the character
         settles), then confirm the safe screen opened. A few tries, standing still."""
         for _ in range(4):
             img, _ = await self.see("_open_safe")
             if inventory.safe_open(img):
                 return True
             if inventory.safe_prompt(img):
-                print(f"  nav: LARGE SAFE prompt: pressing {KEYMAP['interact'].upper()}")
+                print(f"  nav: storage prompt: pressing {KEYMAP['interact'].upper()}")
                 await self.press_e()
                 await asyncio.sleep(0.8)
             else:
@@ -1147,7 +1147,7 @@ class Bot:
                     return False
                 e_tries += 1
                 await self.untilt_safe()
-                print(f"  [{step}] LARGE SAFE prompt showing: pressing E")
+                print(f"  [{step}] storage prompt showing: pressing E")
                 await self.press_e()
                 await asyncio.sleep(0.8)
                 continue

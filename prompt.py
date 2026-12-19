@@ -23,7 +23,17 @@ HEAD_AT, BTN_AT = (775, 454), (794, 489)
 SLACK = 3          # px of search around each spot
 THRESH = 0.90      # real prompts score >= 0.98; anything else <= 0.77 (tests/test_prompt.py)
 TAIL_MAX = 20      # bright px allowed right after a word (real prompts: 0; GROW TABLE: >= 210)
-SAFES = ("small_safe", "medium_safe", "large_safe")
+SAFES = ("small_safe", "medium_safe", "large_safe", "large_nightstand")
+NIGHTSTAND = _t("large_nightstand")
+
+
+def nightstand_open_prompt(g):
+    """Allow for a small shift in the HUD, but require both the title and Open."""
+    def matches(template, x, y, threshold):
+        h, w = template.shape
+        roi = g[y-10:y+h+10, x-14:x+w+14]
+        return cv2.minMaxLoc(cv2.matchTemplate(roi, template, cv2.TM_CCOEFF_NORMED))[1] >= threshold
+    return matches(NIGHTSTAND, *HEAD_AT, 0.80) and matches(BUTTONS["open"], *BTN_AT, 0.77)
 
 
 def _best(g, words, at):
@@ -51,6 +61,8 @@ def read(img):
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     head, _ = _best(g, HEADERS, HEAD_AT)
     btn, _ = _best(g, BUTTONS, BTN_AT)
+    if head is None and nightstand_open_prompt(g):
+        return "large_nightstand", "open"
     return head, btn
 
 

@@ -42,8 +42,8 @@ turns it off and **Move** lets you drag it anywhere on the game (press **Done** 
 The first few harvests are a bit slower: **it learns your base by itself** (where your tables are and
 how long they take to regrow) and gets faster once it knows.
 
-**Show it your safe once:** stop the bot, stand right in front of your safe so its *LARGE SAFE* prompt
-shows, and press **Base > Teach my safe** in the app. Then it walks straight there to deposit. (Without
+**Show it your safe or nightstand once:** stop the bot, stand right in front of your storage so its *LARGE SAFE* or *LARGE NIGHTSTAND* prompt
+shows, and press **Base > Teach safe or nightstand** in the app. Then it walks straight there to deposit. (Without
 that it searches for the safe by sight, which doesn't work in every base.) A new wipe or a new base needs nothing:
 press Start in your grow room and the bot sees which way the base faces (they're all built the same inside).
 

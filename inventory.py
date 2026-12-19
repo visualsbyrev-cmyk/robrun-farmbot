@@ -26,6 +26,7 @@ def _present(img, tpl, region, thresh=0.8) -> bool:
 
 
 SAFE_HEADERS = {  # header of the safe panel, top left of the safe screen (grey text crops)
+    "large_nightstand": cv2.imread(os.path.join(HERE, "templates", "safe_header_nightstand.png"), 0),
     "large_safe": cv2.cvtColor(SAFE_HEADER, cv2.COLOR_BGR2GRAY),
     "small_safe": cv2.imread(os.path.join(HERE, "templates", "safe_header_small.png"), cv2.IMREAD_GRAYSCALE),
     "medium_safe": cv2.imread(os.path.join(HERE, "templates", "safe_header_medium.png"), cv2.IMREAD_GRAYSCALE),
@@ -202,7 +203,9 @@ DOOR_THRESH = 0.70
 
 def safe_prompt(img) -> bool:
     """The 'LARGE SAFE  [E] Open' prompt is showing: pressing E now opens the safe."""
-    return _present(img, SAFE_MENU, (700, 400, 960, 520), 0.8)
+    import prompt
+    return (_present(img, SAFE_MENU, (700, 400, 960, 520), 0.8)
+            or prompt.nightstand_open_prompt(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)))
 
 
 def find_safe_door(img):
