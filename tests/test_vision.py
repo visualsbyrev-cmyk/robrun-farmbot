@@ -25,7 +25,7 @@ import cv2  # noqa: E402  (after vision_fixtures: it puts the project folder on 
 BOX_PX = 4          # icon / menu box x, y, w, h tolerance
 SCORE_TOL = 0.03
 COMPASS_TOL = 1.0   # deg
-POS_TOL = 0.3       # minimap px
+POS_TOL = 0.5  # px; the snapshots are from the reader before 1.7.3, the sharper one differs by up to 0.4
 ANGLE_TOL = 6.0     # deg, outline angle + heading vs the learned sum
 READY_X_TOL = 30    # benchset: ready icon centre vs labelled x
 BUDGET_MS = {"detect": 300, "compass": 20, "minimap": 20}

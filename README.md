@@ -44,7 +44,8 @@ how long they take to regrow) and gets faster once it knows.
 
 **Show it your safe once:** stop the bot, stand right in front of your safe so its *LARGE SAFE* prompt
 shows, and press **Base > Teach my safe** in the app. Then it walks straight there to deposit. (Without
-that it searches for the safe by sight, which doesn't work in every base.) New wipe or a new base? App > **Base** > **Forget my base**.
+that it searches for the safe by sight, which doesn't work in every base.) A new wipe or a new base needs nothing:
+press Start in your grow room and the bot sees which way the base faces (they're all built the same inside).
 
 **More safes in your house?** When the grow room's safe is full, the bot can carry the weed to your other
 safes, behind doors. It only goes with a **full bag**, and it **closes every door behind it** and checks on
@@ -179,7 +180,7 @@ Double-click **ROB RUN Farm Bot** on your desktop (or `Open App.bat`). In the ap
 - **Large safe**: the safe's $ value from the last time the bot had it open (read with Windows' built-in OCR)
 - **Settings**: wait time, how often to walk round the tables, bag checks, when to deposit, when to stop.
   Saved in `settings.json`; used the next time you press Start
-- **My base**: what the bot has learned about your base, and **Forget my base** after a wipe or if you move
+- **My base**: what the bot has learned about your base, and **Forget my base** if it keeps walking to the wrong places
 
 A 16:9 window with its own title bar (drag it to move; minimize and close on the right), styled like
 Rob Run Overlay. Underneath it's a page served only on your own PC (`127.0.0.1`), shown with pywebview

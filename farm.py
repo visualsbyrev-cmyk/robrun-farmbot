@@ -911,6 +911,34 @@ class Bot:
         v, slide = m
         return max(0.12, min(MAX_HOLD, (dist - 0.5 * tol - slide) / v))
 
+    async def check_base(self) -> str:
+        """First thing at Start, standing in the grow room: which way does this base face? The building is the
+        same for everyone, so that tells where the tables and the safe are, and whether the saved map belongs to
+        this base at all (2026-12-18: a clanmate's bot stood at the ready tables, took them for "outside the grow
+        room" and ran up the stairs to where its saved map had them)."""
+        reads = []
+        for _ in range(9):
+            img, _d = await self.see("_base")
+            h, o = compass_heading(img), minimap.outline(img, any_size=True)
+            if h is not None and o is not None:
+                reads.append((o[2], o[3], o[4], h, minimap.position(img, h, o)))
+                if len(reads) >= 4:
+                    break
+                await self.turn(int((-20 if h > 0 else 20) * COUNTS_PER_DEG))  # N stays on the compass
+            else:
+                await self.turn(int(90 * COUNTS_PER_DEG))
+        what, text = learned.check_base(reads)
+        if what == "new":
+            try:
+                if os.path.exists(SCHED_PATH):  # the old tables' spots and times
+                    os.replace(SCHED_PATH, SCHED_PATH + ".bak")
+            except OSError:
+                pass
+            print(f"  base: NEW BASE: {text}")
+        else:
+            print(f"  base: {text}")
+        return what
+
     def in_room(self, p) -> bool:
         box = learned.room_box()
         if box is None or p is None:
@@ -1022,6 +1050,9 @@ class Bot:
         """Walk to the safe using the minimap: via the doorway point, then the safe spot, then face west
         until the LARGE SAFE prompt shows. Points measured from successful trips (minimap px)."""
         sf = learned.safe()
+        if sf is None and learned.usual_safe() is not None:
+            print("  nav: safe not taught yet, trying where it stands in every grow room")
+            sf = learned.usual_safe()
         if sf is None:
             print("  nav: safe spot not learned yet, searching for it by sight")
             return False
@@ -1644,6 +1675,7 @@ async def main(a):
                     print("deposited clicks:", await bot.deposit())
                     return
                 if a.bank_now:      # test: walk to the safe, open it, deposit
+                    await bot.check_base()
                     print("bank:", await bot.bank())
                     return
                 if a.patrol:
@@ -1654,6 +1686,7 @@ async def main(a):
                     return
 
                 await bot.calibrate_sensitivity()  # every player's mouse sensitivity is different
+                await bot.check_base()  # before anything uses the saved map
                 await bot.level_camera()  # a stopped run can leave the camera tilted
                 if learned.storage_route():  # started out on the storage route (a stopped trip): home first
                     _, _, _, p0 = await bot.locate()
@@ -1670,6 +1703,10 @@ async def main(a):
                 # flip_radius=0: here a misread heading also mirrors the position far away, so "same spot,
                 # opposite facing" is the table across the aisle, not a misread
                 sched = schedule.Schedule.load(SCHED_PATH, prior_grow_s=35 * 60, retry_max_s=240, flip_radius=0.0)
+                gone = sched.drop_outside(learned.in_grow_room)
+                if gone:
+                    print(f"  schedule: {gone} spots aren't in this grow room: removed")
+                    sched.save(SCHED_PATH)
                 print(f"  schedule: {len(sched.tables)} known harvest spots, grow time ~{sched.grow_time() / 60:.0f} min")
                 harvests = 0
                 no_start = 0  # presses in a row that didn't start a harvest (wrong interact key?)

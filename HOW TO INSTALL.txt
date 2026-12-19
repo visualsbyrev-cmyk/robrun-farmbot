@@ -28,7 +28,8 @@ Show it your safe once: stop the bot, stand in front of your safe (LARGE SAFE pr
 then in the app: Base > Teach my safe.
 
 The first few harvests are slower while it learns where your tables and safe are.
-New wipe or moved base? In the app: Base > Forget my base.
+New wipe or moved base? Just press Start in your grow room: the bot sees it's a new base.
+If it keeps walking to the wrong places: Base > Forget my base.
 
 Something went wrong? In the app: Farm > Bug report. It puts one zip on your Desktop (logs and the last
 minutes of game screenshots) that you can send to whoever helps you. Nothing is sent by itself.

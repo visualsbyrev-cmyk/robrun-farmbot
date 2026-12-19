@@ -360,6 +360,14 @@ class Schedule:
             del self.tables[tid]
             self.aliases = {k: v for k, v in self.aliases.items() if v != tid}
 
+    def drop_outside(self, inside) -> int:
+        """Forget spots that aren't in this base's grow room (saved at another base, or misread).
+        `inside(pos)` -> True / False / None (can't tell: kept). Returns how many went."""
+        out = [tid for tid, tb in self.tables.items() if inside(tb.pos) is False]
+        for tid in out:
+            self.retire(tid)
+        return len(out)
+
     def note_seen_growing(self, table_id: int, t: float) -> None:
         """Clock icon seen on a known table without walking to it (same as mark_not_ready(visited=False))."""
         self.mark_not_ready(table_id, t, visited=False)

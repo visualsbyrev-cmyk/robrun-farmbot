@@ -320,6 +320,8 @@ FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest f
     (r"no ready icon in range: visiting every table", lambda m: "Visiting every table to check them", "info"),
     (r"downtime: depositing into the safe|bag nearly full: going to the safe", lambda m: "Going to the safe", "info"),
     (r"^\s*bag: .*'free': (\d+)", lambda m: f"Bag checked: {m[1]} slots free", "info"),
+    (r"base: NEW BASE", lambda m: "New base: starting a fresh map of it", "info"),
+    (r"base: \d+ saved spots didn't fit", lambda m: "Removed saved spots that don't fit this base", "info"),
     (r"home: outside the grow room", lambda m: "Wandered out of the grow room, walking back", "warn"),
     (r"gave up|couldn't get back|couldn't reach", lambda m: "Got stuck, trying again", "warn"),
     (r"\*\*\* (.+) \*\*\*", lambda m: m[1], "info"),
@@ -411,7 +413,7 @@ def status():
     import learned
     importlib.reload(learned)  # re-read learned.json (the bot updates it while farming)
     tc = table_count()
-    lrn = {"tables": tc if tc is not None else len(learned.table_spots()), "safe": learned.safe() is not None,
+    lrn = {"tables": tc if tc is not None else len(learned.table_spots(own=True)), "safe": learned.safe() is not None,
            "map": learned.angle_sum() is not None, "home": learned.home() is not None,
            "route": route_summary(learned.storage_route())}
     return {
