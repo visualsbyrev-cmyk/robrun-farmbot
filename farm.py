@@ -1046,6 +1046,45 @@ class Bot:
         print("  home: back in the grow room" if ok else "  home: couldn't get back")
         return ok
 
+    async def align_nightstand(self, target, facing):
+        """Compare positions at the taught yaw. Turning alone shifts the minimap reading."""
+        import math
+        angle = math.radians(facing)
+        for step in range(7):
+            img, _, h, p = await self.face(facing)
+            if inventory.safe_open(img):
+                return True
+            if prompt.read(img) == ("large_nightstand", "open"):
+                return await self.open_safe_here()
+            if p is None or h is None or abs((h-facing+180)%360-180) > 12:
+                return False
+            east, north = target[0]-p[0], target[1]-p[1]
+            right = east*math.cos(angle) - north*math.sin(angle)
+            ahead = east*math.sin(angle) + north*math.cos(angle)
+            print(f"  nightstand: right {right:.1f}, forward {ahead:.1f}")
+            if math.hypot(east, north) > 4:
+                return False
+            if max(abs(right), abs(ahead)) < 0.65 or step == 6:
+                break
+            if abs(right) > 0.55:
+                key, dist = ("d" if right > 0 else "a"), abs(right)
+            else:
+                key, dist = ("w" if ahead > 0 else "s"), abs(ahead)
+            await self.call("hold_key", keys=key, seconds=min(0.32, dist*0.19))
+            await asyncio.sleep(0.22)
+        # Look across the shorter cabinet without stepping past it into the workbench.
+        for dy in (0, 220, 180):
+            if dy:
+                self.nightstand_tilted = True
+                await self.tilt(dy)
+            for offset in (0, 16, -16, 32, -32):
+                img, _, _, _ = await self.face(facing + offset)
+                if inventory.safe_open(img):
+                    return True
+                if prompt.read(img) == ("large_nightstand", "open"):
+                    return await self.open_safe_here()
+        return False
+
     async def goto_safe_map(self) -> bool:
         """Walk to the safe using the minimap: via the doorway point, then the safe spot, then face west
         until the storage prompt shows. Points measured from successful trips (minimap px)."""
@@ -1063,6 +1102,10 @@ class Bot:
             return False
         import math
         print(f"  nav: at ({p[0]:.1f},{p[1]:.1f}), heading {h:.0f}")
+        if learned.nightstand():
+            if math.dist(p, safe_pos) > 2.6:
+                await self.walk_to(safe_pos, tol=2.6, max_steps=14, to_safe=True)
+            return await self.align_nightstand(safe_pos, safe_facing)
         if math.hypot(p[0] - safe_pos[0], p[1] - safe_pos[1]) > 3:
             # straight there first (obstacles are handled on the way); the recorded route is only a
             # fallback: it's just where the last trip happened to walk, often a detour
@@ -1105,6 +1148,8 @@ class Bot:
         and the blueprint poster on the walls, so tilt up while searching (restored afterwards)."""
         if await self.goto_safe_map():
             return True  # safe screen is open
+        if learned.nightstand():
+            raise SystemExit("Couldn't confirm Large Nightstand / Open near the saved spot. Stand in front of it and teach it again.")
         print("  nav: map route didn't reach the safe, falling back to searching")
         await self.tilt(-SAFE_TILT)
         self.safe_tilted = True
@@ -1251,11 +1296,18 @@ class Bot:
         print("  gave up walking to the safe")
         return False
 
+    grow_room_only = False
+
+    def storage_route(self):
+        return [] if self.grow_room_only else learned.storage_route()
+
     async def bank(self) -> bool:
+        if self.grow_room_only and self.main_full_since:
+            raise SystemExit("Grow room storage is full. Empty it and start again.")
         # The main safe was full a moment ago: don't poke it again (a full safe makes the game swap one of
         # its items into the bag, which then has to be put back). Only ever called with a full bag here:
         # downtime trips stop once the main safe is full, so the house is only visited with a full bag.
-        if self.main_full_since and time.time() - self.main_full_since < MAIN_RECHECK and learned.storage_route():
+        if self.main_full_since and time.time() - self.main_full_since < MAIN_RECHECK and self.storage_route():
             print("  bag full, main safe full: taking the bag to the other safes")
             if await self.storage_trip():
                 return True
@@ -1266,13 +1318,19 @@ class Bot:
             return False
         # remember where the safe is (and the way here) so next trips can use the minimap
         p = self.trail[-1] if self.trail else None
-        learned.add_safe(p, self.h_ref, list(self.trail[:-1]))
+        if not learned.nightstand():
+            learned.add_safe(p, self.h_ref, list(self.trail[:-1]))
         n = await self.deposit()
+        if getattr(self, "nightstand_tilted", False):
+            await self.level_camera()
+            self.nightstand_tilted = False
         print(f"  deposited ({n} clicks)")
         self.main_full_since = time.time() if self.safe_full else None
         if self.safe_full:
+            if self.grow_room_only:
+                raise SystemExit("Grow room storage is full. House and trailer trips are off. Empty the safe or nightstand and start again.")
             print("  safe is full: no room for the rest of the weed")
-            if learned.storage_route():
+            if self.storage_route():
                 # the player's rule: walk to the house only with a FULL bag, not every few harvests
                 if self.bag_after and self.bag_after["free"] >= STORAGE_MIN_FREE:
                     print(f"  main safe full: farming on until the bag is full ({self.bag_after['free']} slots free)")
@@ -1436,7 +1494,7 @@ class Bot:
     async def go_home(self) -> bool:
         """Back to the grow room along the storage route from wherever we are on it, through every door
         between here and there (each closed behind us and checked). True when back."""
-        route = learned.storage_route()
+        route = self.storage_route()
         if not route:
             return False
         await self.face_heading(0)  # compass N in view: the first position can't be the mirrored one
@@ -1537,7 +1595,7 @@ class Bot:
     async def storage_trip(self, first_door_only=False) -> bool:
         """The main safe is full: take the bag along the recorded route to the other safes, then come back
         the same way, closing every door behind us. True if the bag's weed all went into a safe."""
-        route = learned.storage_route()
+        route = self.storage_route()
         if not any("safe" in st for st in route):
             return False
         print("  storage: main safe full, taking the bag to the other safes")
@@ -1628,6 +1686,7 @@ async def main(a):
             async with ClientSession(st[0], st[1]) as s:
                 await s.initialize()
                 bot = Bot(s, log_dir)
+                bot.grow_room_only = getattr(a, "grow_room_only", False)
                 bot.min_free = a.min_free
                 KEYMAP.update({"w": a.key_forward, "s": a.key_back, "a": a.key_left, "d": a.key_right,
                                "interact": a.key_interact, "inventory": a.key_inventory,
@@ -1688,7 +1747,7 @@ async def main(a):
                 await bot.calibrate_sensitivity()  # every player's mouse sensitivity is different
                 await bot.check_base()  # before anything uses the saved map
                 await bot.level_camera()  # a stopped run can leave the camera tilted
-                if learned.storage_route():  # started out on the storage route (a stopped trip): home first
+                if bot.storage_route():  # started out on the storage route (a stopped trip): home first
                     _, _, _, p0 = await bot.locate()
                     if p0 is not None and not bot.in_room(p0):
                         await bot.go_home()
@@ -1696,7 +1755,7 @@ async def main(a):
                     print("door test:", await bot.storage_trip(first_door_only=True))
                     return
                 if a.storage_now:   # test: one storage trip now (doesn't need the main safe to be full)
-                    safes = [i for i, st in enumerate(learned.storage_route()) if "safe" in st]
+                    safes = [i for i, st in enumerate(bot.storage_route()) if "safe" in st]
                     bot.storage_full = set(safes[:a.skip_safes])  # test the farther safes
                     print("storage trip:", await bot.storage_trip())
                     return
@@ -1751,7 +1810,7 @@ async def main(a):
                         # (assumes the worst seen so far: 2 stacks per harvest).
                         worst_free = None if last_free is None else last_free - 2 * since_check
                         # main safe full: the next safe is in the house, so wait for a FULL bag
-                        need = STORAGE_MIN_FREE if bot.main_full_since and learned.storage_route() else a.min_free
+                        need = STORAGE_MIN_FREE if bot.main_full_since and bot.storage_route() else a.min_free
                         if since_check >= a.bag_every or worst_free is None or worst_free < need:
                             bag = await bot.check_bag()
                             print(f"  bag: {bag}")
@@ -1875,6 +1934,7 @@ if __name__ == "__main__":
     ap.add_argument("--skip-safes", type=int, default=0, help="with --storage-now: pretend the first N safes are full")
     ap.add_argument("--fast-harvest", action="store_true", help="move on as soon as the harvest is done (not yet verified)")
     ap.add_argument("--tour-every", type=float, default=300, help="seconds between table tours when idle")
+    ap.add_argument("--grow-room-only", action="store_true", help="Stop when grow room storage fills, ignoring all house routes")
     ap.add_argument("--no-idle-bank", action="store_true", help="don't deposit into the safe during downtime")
     ap.add_argument("--no-patrol", action="store_true", help="don't walk between tables when no ready icon is in range")
     ap.add_argument("--patrol", action="store_true", help="test: run one patrol (walks!) and stop")

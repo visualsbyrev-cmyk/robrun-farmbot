@@ -42,6 +42,7 @@ DEFAULTS = {
     "bag_every": 10,          # check the bag every N harvests
     "min_free": 3,            # go to the safe when fewer free bag slots than this
     "fast_harvest": True,     # move on as soon as a harvest finishes
+    "use_other_storage": True,
     "idle_bank": True,        # deposit into the safe while waiting
     "visit_tables": True,     # walk round the tables when no ready icon is in view
     "overlay": True,          # small in-game strip showing what the bot is doing
@@ -109,6 +110,8 @@ def bot_args(s, extra=()):
          "--min-free", str(s["min_free"])]
     if s["fast_harvest"]:
         a.append("--fast-harvest")
+    if not s.get("use_other_storage", True):
+        a.append("--grow-room-only")
     if not s["idle_bank"]:
         a.append("--no-idle-bank")
     if not s["visit_tables"]:
@@ -569,7 +572,9 @@ def capture_storage_spot():
     p = minimap.position(img, h)
     if p is None:
         return False, "Couldn't read your position on the minimap."
-    learned.teach_storage(p, h)
+    import prompt
+    kind = inventory.safe_kind(img) or prompt.read(img)[0]
+    learned.teach_storage(p, h, kind)
     return True, "Storage saved. The bot will walk straight to it."
 
 
@@ -865,6 +870,8 @@ class H(BaseHTTPRequestHandler):
             import importlib
             import learned
             importlib.reload(learned)
+            if not load_settings()["use_other_storage"]:
+                return self.send(200, {"ok": False, "msg": "Enable house or trailer storage in Settings first."})
             if not learned.storage_route():
                 return self.send(200, {"ok": False, "msg": "Record the way to your safes first."})
             ok, msg = BOT.start(["--storage-now"], mode="storage")

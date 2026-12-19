@@ -47,6 +47,8 @@ shows, and press **Base > Teach safe or nightstand** in the app. Then it walks s
 that it searches for the safe by sight, which doesn't work in every base.) A new wipe or a new base needs nothing:
 press Start in your grow room and the bot sees which way the base faces (they're all built the same inside).
 
+**Staying in the grow room?** Turn off **Settings > Use house or trailer storage** before starting. When the safe or nightstand fills, the bot stops. Your recorded route stays saved.
+
 **More safes in your house?** When the grow room's safe is full, the bot can carry the weed to your other
 safes, behind doors. It only goes with a **full bag**, and it **closes every door behind it** and checks on
 screen that it's shut before it moves on (an open door lets raiders in). Show it the way once: in the app,

@@ -25,6 +25,7 @@ THRESH = 0.90      # real prompts score >= 0.98; anything else <= 0.77 (tests/te
 TAIL_MAX = 20      # bright px allowed right after a word (real prompts: 0; GROW TABLE: >= 210)
 SAFES = ("small_safe", "medium_safe", "large_safe", "large_nightstand")
 NIGHTSTAND = _t("large_nightstand")
+NIGHTSTAND_NATIVE = _t("nightstand_native")
 
 
 def nightstand_open_prompt(g):
@@ -33,7 +34,8 @@ def nightstand_open_prompt(g):
         h, w = template.shape
         roi = g[y-10:y+h+10, x-14:x+w+14]
         return cv2.minMaxLoc(cv2.matchTemplate(roi, template, cv2.TM_CCOEFF_NORMED))[1] >= threshold
-    return matches(NIGHTSTAND, *HEAD_AT, 0.80) and matches(BUTTONS["open"], *BTN_AT, 0.77)
+    return (matches(BUTTONS["open"], *BTN_AT, 0.77)
+            and (matches(NIGHTSTAND_NATIVE, *HEAD_AT, 0.88) or matches(NIGHTSTAND, *HEAD_AT, 0.80)))
 
 
 def _best(g, words, at):

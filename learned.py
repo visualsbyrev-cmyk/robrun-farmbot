@@ -318,8 +318,15 @@ def home():
 
 
 # ---------------------------------------------------------------- safe
-def teach_storage(p, heading):
+def nightstand():
+    return bool(_D.get("safe_samples") and _D.get("nightstand_pose") == _D["safe_samples"][0][:3])
+
+
+def teach_storage(p, heading, kind=None):
     """An explicit Teach replaces the old destination and its approach route."""
+    _D.pop("nightstand_pose", None)
+    if kind == "large_nightstand":
+        _D["nightstand_pose"] = [round(p[0], 1), round(p[1], 1), round(heading, 1)]
     _D.pop("safe_samples", None)
     _D.pop("safe_routes", None)
     add_safe(p, heading, [])

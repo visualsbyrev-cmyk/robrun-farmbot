@@ -399,6 +399,18 @@ class TestFullBagRule(NoLearning):
                 return True
         return B()
 
+    def test_grow_room_only_keeps_route_but_never_leaves(self):
+        for free in (0, 8):
+            b = self.bot(free_after=free)
+            b.grow_room_only = True
+            self.assertEqual(b.storage_route(), [])
+            for _ in range(2):
+                with self.assertRaisesRegex(SystemExit, "Grow room storage is full"):
+                    run(b.bank())
+            self.assertEqual((b.main_visits, b.trips), (1, 0))
+            b.grow_room_only = False
+            self.assertTrue(b.storage_route())
+
     def test_main_safe_full_but_bag_not_full_keeps_farming(self):
         b = self.bot(free_after=8)
         self.assertTrue(run(b.bank()))

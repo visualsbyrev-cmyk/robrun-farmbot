@@ -315,7 +315,7 @@ ol.steps b{font-weight:700}
     </div>
     <div class="plate">
       <span class="sect">Your other safes</span>
-      <p class="sub" style="margin:4px 0 0">When the safe in your grow room is full, the bot can carry the weed to other safes in your house. It only goes with a <b>full bag</b>, and it <b>closes every door behind it</b> and checks on screen that it's shut. Show it the way once:</p>
+      <p class="sub" style="margin:4px 0 0">With <b>Use house or trailer storage</b> enabled in Settings, when the grow room safe or nightstand fills, the bot can carry the weed to other safes in your house. It only goes with a <b>full bag</b>, and it <b>closes every door behind it</b> and checks on screen that it's shut. Show it the way once:</p>
       <ol class="steps">
         <li><span>Bot stopped, <b>stand in your grow room</b>, press Record.</span></li>
         <li><span><b>Walk to your safes</b> like normal: open a door, walk through, close it behind you. Open each safe you want it to use, then close it.</span></li>
@@ -398,6 +398,7 @@ const NUMS = [
 ];
 const BOOLS = [
   { k: "fast_harvest", l: "Fast harvest", h: "Move on the moment a harvest finishes" },
+  { k: "use_other_storage", l: "Use house or trailer storage", h: "Off stops farming when the grow room safe or nightstand fills. Your route stays saved." },
   { k: "idle_bank", l: "Deposit while waiting", h: "Empty the bag into the safe in downtime" },
   { k: "visit_tables", l: "Visit every table", h: "Walk round when no ready plant is in view" },
   { k: "overlay", l: "In-game overlay", h: "A small strip over the game showing what the bot is doing. Clicks go through it." },
@@ -560,7 +561,7 @@ function render(s) {
   $("fRS").classList.toggle("yes", R.safes > 0);
   $("bRec").textContent = rec.state === "recording" ? "Stop here" : rec.state === "learning" ? "Learning…" : R.safes ? "Record it again" : "Record the way";
   $("bRec").disabled = rec.state === "learning" || (running && rec.state === "idle");
-  $("bTry").disabled = running || rec.state !== "idle" || !R.safes;
+  $("bTry").disabled = running || rec.state !== "idle" || !R.safes || s.settings.use_other_storage === false;
   $("bRouteForget").disabled = running || rec.state !== "idle" || !R.safes;
   $("recNote").textContent = rec.state === "recording" ? `${rec.msg} (${fmtTime(rec.secs)})` : rec.msg || "";
   $("recNote").style.color = rec.ok === false ? "var(--red)" : "";
