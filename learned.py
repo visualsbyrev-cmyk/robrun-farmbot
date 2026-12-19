@@ -318,6 +318,13 @@ def home():
 
 
 # ---------------------------------------------------------------- safe
+def teach_storage(p, heading):
+    """An explicit Teach replaces the old destination and its approach route."""
+    _D.pop("safe_samples", None)
+    _D.pop("safe_routes", None)
+    add_safe(p, heading, [])
+
+
 def add_safe(p, heading, trail):
     """The safe just opened at minimap spot p. trail: recent positions (oldest first)."""
     if p is None:

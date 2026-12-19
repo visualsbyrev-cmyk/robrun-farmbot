@@ -517,6 +517,19 @@ def forget_base():
 
 
 def teach_safe():
+    # A desktop app launched with system Python may not have the capture modules.
+    result = subprocess.run(
+        [PY, "-c", "import app,json; print(json.dumps(app.capture_storage_spot()))"],
+        cwd=HERE, capture_output=True, text=True, timeout=20,
+        creationflags=subprocess.CREATE_NO_WINDOW)
+    if result.returncode:
+        if "ModuleNotFoundError" in result.stderr:
+            return False, "Missing capture components. Run the latest installer again, then reopen the app."
+        return False, (result.stderr.strip().splitlines() or ["Storage capture failed."])[-1]
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def capture_storage_spot():
     """The player stands at their safe with the LARGE SAFE prompt showing: record that spot and facing
     (minimap + compass) as the safe, so the bot never has to search for it by sight. Screenshot only."""
     import importlib
@@ -556,7 +569,7 @@ def teach_safe():
     p = minimap.position(img, h)
     if p is None:
         return False, "Couldn't read your position on the minimap."
-    learned.add_safe(p, h, [])
+    learned.teach_storage(p, h)
     return True, "Storage saved. The bot will walk straight to it."
 
 
@@ -964,7 +977,14 @@ def set_window_icon(title, ico):
     u.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
     u.SendMessageW.argtypes = [wintypes.HWND, ctypes.c_uint, wintypes.WPARAM, wintypes.LPARAM]
     for _ in range(50):
-        hwnd = u.FindWindowW(None, title)
+        hwnd = None
+        pid = wintypes.DWORD()
+        u.FindWindowExW.restype = wintypes.HWND
+        u.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+        while (hwnd := u.FindWindowExW(None, hwnd, None, title)):
+            u.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+            if pid.value == os.getpid():
+                break
         if hwnd:
             break
         time.sleep(0.1)
@@ -1013,6 +1033,8 @@ def main():
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RobRun.FarmBot")
     except Exception:
         pass
+    # On Windows a stale app can otherwise serve requests from the same port.
+    ThreadingHTTPServer.allow_reuse_address = False
     srv = None
     for port in (47840, 47841, 47842, 0):
         try:
@@ -1038,7 +1060,7 @@ def main():
         ico = os.path.join(HERE, "ui", "icon.ico")
         api._window.events.shown += lambda: threading.Thread(
             target=set_window_icon, args=("Rob Run Farm Bot", ico), daemon=True).start()
-        webview.start()  # private mode: a fresh browser profile each run, so a stuck old one can't block it
+        webview.start(icon=ico)  # private mode: a fresh browser profile each run, so a stuck old one can't block it
     else:  # no pywebview: Edge app window (with the normal Windows title bar)
         edge = find_edge()
         if edge:
