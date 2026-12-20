@@ -43,6 +43,7 @@ class T:
         self.seen = 0.0       # its ready icon showed at this time, before we expected it
         self.takes = 0.0      # its grow time, read off the bar on its own screen (0: not read)
         self.read = 0         # that was read in this session (1), or couldn't be (-1, -2: tries)
+        self.bar = None       # (time, part) of the last reading: two readings give the grow time by themselves
 
     @property
     def last(self):
@@ -121,6 +122,11 @@ class RoomTimes:
         free = [(m, i + 1) for m, i in fits if not self.tables[i + 1].last or t - self.tables[i + 1].last >= MIN_AGE]
         if hint and any(i == hint and m < free[0][0] + 0.15 for m, i in free):
             return hint
+        # Only a table that's ready can be harvested: of two about as near, the one that's due (2026-12-20 13:53: booked
+        # on a table that had 3 minutes to go, while the one being harvested had just become ready)
+        due = [(m, i) for m, i in free if m < free[0][0] + 0.7 and self.due_time(i) <= t + 90]
+        if due and free and self.due_time(free[0][1]) > t + 90:
+            return due[0][1]
         return free[0][1] if free else fits[0][1] + 1
 
     def harvested(self, table_id, t, p=None, facing=None):
@@ -174,7 +180,8 @@ class RoomTimes:
         the bar to be exact."""
         out = []
         for i, x in self.tables.items():
-            if x.last and x.read in (0, -1) and not x.missing and 9 * 60 < now - x.last < LONGEST and self.due_time(i) - now > 25:
+            if x.last and x.read in (0, -1) and not x.missing and 9 * 60 < now - x.last < LONGEST and self.due_time(i) - now > 25 \
+                    and x.retry <= now:
                 out.append(i)
         return out
 
@@ -189,20 +196,39 @@ class RoomTimes:
             x.retry = t + max(20, (1 - part) * BASE)
             return
         age = t - x.last
+        before, x.bar = x.bar, (t, part)
+        if before and part - before[1] > 0.08 and t - before[0] > 120 and part < 1:
+            takes = (t - before[0]) / (part - before[1])  # how fast it grows: whoever's harvest was booked on it
+            if 20 * 60 < takes < LONGEST:
+                x.takes, x.read, x.lo = takes, 1, 0.0
+                planted = t - part * takes
+                if abs(planted - x.last) > 60:
+                    x.harvests = x.harvests[:-1] + [planted] if planted - x.last < MIN_AGE and x.last - planted < LONGEST else x.harvests + [planted]
+                    x.harvests = sorted(x.harvests)[-15:]
+                return
         if part >= 1:  # ripe: it has been ready for a while at most
             x.read, x.retry = 1, t
             x.takes = min(x.takes or age, age)
+            return
+        if part < 0.05 and MIN_AGE < age < LONGEST:  # it was harvested just now, only booked on another table
+            known = sorted(v for v in (self._own(y) for y in self.tables.values()) if v)
+            x.harvests = (x.harvests + [t - part * (known[len(known) // 2] if known else STEPS[0])])[-15:]
+            x.read = 1
             return
         if part < 0.05 or age > LONGEST:
             x.read = -2
             x.retry = t + max(20, (1 - part) * BASE)
             return
         takes = max(age / min(part + 0.005, 1), age + 12)  # the bar is about 1% exact; not ready yet, so at least this
-        known = sorted(v for v in (self._own(y) for k, y in self.tables.items() if k != table_id) if v)
+        # what the other tables' bars showed this session (not an older guess: that could be the very thing that's wrong)
+        known = sorted(y.takes for k, y in self.tables.items() if k != table_id and y.read == 1 and y.takes)
         usual = known[len(known) // 2] if known else None
-        if not 25 * 60 <= takes <= 70 * 60 or (usual and abs(takes / usual - 1) > 0.12 and part > 0.1):
+        if not STEPS[0] - 90 <= takes <= STEPS[-1] + 150 or (usual and abs(takes / usual - 1) > 0.12 and part > 0.1):
             # doesn't fit the last harvest we know of (someone harvested by hand, or it was booked on another table)
-            takes = usual or (x.takes if x.takes else STEPS[0])
+            if not usual:  # nothing to go by: read it again in a few minutes, the two readings tell
+                x.read, x.retry = 0, t + 5 * 60
+                return
+            takes = usual
             x.harvests[-1] = t - part * takes
         x.takes = takes
         x.lo, x.read = 0.0, 1

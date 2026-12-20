@@ -54,6 +54,16 @@ class TestTimetable(unittest.TestCase):
         self.assertAlmostEqual(s.due_time(2), now - 1200 + 1960 + AFTER, delta=20)
         self.assertAlmostEqual(s.due_time(3), now - 1200 + 1806 + AFTER, delta=1)
 
+    def test_two_readings_tell_the_time_by_themselves(self):
+        """Its last harvest was booked on another table: the first reading doesn't fit, the second one tells."""
+        s, now = RoomTimes(), time.time()
+        s.tables[3].harvests = [now - 13 * 60]  # really planted 10.4 minutes ago, grows in 60.3
+        s.grown(3, now, 10.4 / 60.3)
+        self.assertNotEqual(s.tables[3].read, 1)
+        s.grown(3, now + 300, 15.4 / 60.3)
+        self.assertAlmostEqual(s.tables[3].takes / 60, 60.3, delta=0.5)
+        self.assertAlmostEqual(s.tables[3].last, now - 10.4 * 60, delta=20)
+
     def test_ripe_is_due_at_once(self):
         s, now = RoomTimes(), time.time()
         s.tables[1].harvests, s.tables[1].takes = [now - 1830], 1806

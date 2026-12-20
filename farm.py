@@ -868,7 +868,9 @@ class Bot:
                 return None
             if math.dist(p, stand) > 0.35:
                 await self.nudge(stand, p, h)
-            elif k % 2:  # stands right and sees nothing: a little closer
+            elif k % 2 and math.dist(stand, at) > 0.75:  # stands right and sees nothing: a little closer, and stay there
+                far = math.dist(stand, at)
+                stand = (stand[0] + (at[0] - stand[0]) * 0.3 / far, stand[1] + (at[1] - stand[1]) * 0.3 / far)
                 await self.nudge(at, p, h)
         return None
 
@@ -2276,6 +2278,7 @@ async def main(a):
                             target = tid if res == "menu" else None
                             if res == "icon":  # ready, but its prompt doesn't show from here: walk up to the icon
                                 res = "menu" if await bot.goto("ready", max_steps=14) else "unknown"
+                                target = tid if res == "menu" else None
                             if res != "menu":
                                 if res == "not_ready" and abs(sched.due_time(tid) - time.time()) < 25 and \
                                         await bot.wait_ripe(sched.due_time(tid) + 15 - time.time()):
@@ -2287,6 +2290,10 @@ async def main(a):
                                     continue
                                 if grown is not None:
                                     sched.grown(tid, time.time(), grown)
+                                    soon = sched.due_time(tid) - time.time()
+                                    if soon < 75 and await bot.wait_ripe(soon + 15):  # nearly there: stay, menu up
+                                        target = tid
+                                        continue
                                 elif res == "not_ready":
                                     sched.mark_not_ready(tid, time.time())
                                 else:

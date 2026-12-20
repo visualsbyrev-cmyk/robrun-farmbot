@@ -33,5 +33,25 @@ class TestStartedMidGrowth(unittest.TestCase):
         self.assertEqual(s.next_table(), 1)
 
 
+class TestWhich(unittest.TestCase):
+    def test_the_table_that_is_due(self):
+        """2026-12-20 13:53: 0.8 px from table 4 (due), 1.35 from table 2 (3 more minutes): booked on 2."""
+        s, now = RoomTimes(), time.time()
+        for i in s.tables:
+            s.tables[i].harvests, s.tables[i].takes = [now - 1806 + (190 if i == 2 else -10)], 1806
+        p, facing = (19.5, 17.9 + 0.7), 180  # a reading is 0.7 px behind the player
+        self.assertEqual(s.which(p, facing, now), 4)
+        s.tables[4].harvests = [now - 600]
+        s.tables[2].harvests = [now - 1820]
+        self.assertEqual(s.which((19.2, 18.9 - 0.7), 0, now), 2)
+
+    def test_a_bar_at_nothing_was_harvested_just_now(self):
+        s, now = RoomTimes(), time.time()
+        s.tables[4].harvests, s.tables[4].takes = [now - 1830], 1806
+        s.grown(4, now, 0.0)
+        self.assertAlmostEqual(s.tables[4].last, now, delta=1)
+        self.assertGreater(s.due_time(4) - now, 1700)
+
+
 if __name__ == "__main__":
     unittest.main()
