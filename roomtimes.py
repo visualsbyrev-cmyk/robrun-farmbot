@@ -153,14 +153,16 @@ class RoomTimes:
         x.retry, x.tries, x.blind, x.missing, x.seen = 0.0, 0, 0, 0.0, 0.0
 
     def saw_icon(self, p, facing, t):
-        """A ready icon is in view while nothing is due: whose? The nearest table ahead gets a visit."""
+        """A ready icon is in view while nothing is due: whose? If one of the tables ahead is due any moment it's that
+        one's; otherwise the nearest of them gets a visit."""
         x, y = basemap.body(p, facing)
         ahead = []
         for i, (tx, ty) in enumerate(basemap.TABLES):
             off = abs((math.degrees(math.atan2(tx - x, ty - y)) - facing + 180) % 360 - 180)
             last = self.tables[i + 1].last
             if off < 50 and (last is None or t - last >= MIN_AGE):
-                ahead.append((math.hypot(tx - x, ty - y) + off / 25, i + 1))
+                soon = last is not None and self.due_time(i + 1) - t < 90
+                ahead.append((math.hypot(tx - x, ty - y) + off / 25 - (100 if soon else 0), i + 1))
         if ahead:
             self.tables[min(ahead)[1]].seen = t
             return min(ahead)[1]

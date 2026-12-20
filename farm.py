@@ -1213,6 +1213,8 @@ class Bot:
         # all the way round before giving up - if it's ready, its icon shows from close by.
         return "icon" if await self.scan_around() else "unknown"
 
+    saw_menu = False
+
     async def watch(self, seconds, sched=None, icons=True) -> bool:
         """Wait up to `seconds` without input, taking a screenshot every ~10 s. True as soon as something
         ready shows up; False when the time is up or a scheduled table falls due."""
@@ -1223,6 +1225,7 @@ class Bot:
                 break
             _, d = await self.see("_watch")
             if (d["ready"] and icons) or d["harvest_menu"]:
+                self.saw_menu = bool(d["harvest_menu"])  # right in front of us: the main loop takes it from here
                 return True
             if sched is not None and sched.due_tables(time.time(), slack_s=30):
                 return False
@@ -2270,6 +2273,8 @@ async def main(a):
                             print(f"  nothing ready: waiting {min(a.idle_wait, wait) / 60:.1f} min next to table {nxt} (ready in {wait / 60:.1f} min)")
                             now = time.time()
                             if await bot.watch(min(a.idle_wait, wait), sched, icons=now >= no_icons):
+                                if bot.saw_menu:
+                                    continue
                                 at = learned.in_building(bot.last_pos, bot.last_heading)
                                 early = at and sched.saw_icon(*at, time.time())
                                 print(f"  something looks ready early: {f'table {early}' if early else 'but no table is there'}")
