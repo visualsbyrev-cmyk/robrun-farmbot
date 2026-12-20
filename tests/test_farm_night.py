@@ -44,6 +44,7 @@ class Night(World):
         self.harvests, self.bagged, self.stored, self.tilted, self.walked = [], 0, 0, 0, 0.0
         self.free_storage = 10_000
         self.waits = []
+        self.bars = True  # the bar on a table's own screen can be read
 
     def reach(self):
         """(table under the crosshair, is it ready), if one is close enough for its prompt."""
@@ -152,6 +153,16 @@ class NightBot(farm.Bot):
             w.waits.append(w.t - w.ready_at[i])
             w.ready_at[i] = w.t + w.grow(i, w.t)
             w.bagged += 2
+
+    async def read_growth(self):
+        w = self.w
+        r = w.reach()
+        w.t += 1.5
+        if r is None or r[1] or not w.bars:
+            return None
+        self.read = getattr(self, "read", 0) + 1
+        left = w.ready_at[r[0]] - w.t
+        return max(0.0, int((1 - left / w.grow(r[0], w.t)) * 180) / 180)
 
     async def harvest_started(self, t0, window=3.0):
         return self.ok

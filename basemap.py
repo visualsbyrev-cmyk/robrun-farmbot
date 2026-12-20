@@ -48,6 +48,18 @@ def stands(i):
     return [(x, min(WALKWAYS[row], y + 1.7)), (x, max(WALKWAYS[row + 1], y - 1.7))]
 
 
+def best_view(p):
+    """Which way to look from p (building degrees) to have as many tables in view as possible, or None."""
+    ways = [(math.degrees(math.atan2(x - p[0], y - p[1])), math.dist((x, y), p)) for x, y in TABLES]
+    best = None
+    for look in range(0, 360, 10):
+        off = [abs((w - look + 180) % 360 - 180) for w, far in ways if far > 1.2]
+        score = sum(o < 33 for o in off) - sum(min(o, 33) for o in off) / 1000
+        if best is None or score > best[0]:
+            best = (score, look)
+    return best and best[1]
+
+
 def looked_at(p, facing):
     """Tables in the order of how well they fit a harvest from `p` (a reading) looking toward `facing`:
     [(how badly it fits, table)]."""

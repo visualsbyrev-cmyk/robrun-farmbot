@@ -29,7 +29,7 @@ MIN_AGE = 5 * 60          # a harvest sooner than this after the last one was an
 
 
 class T:
-    KEYS = ("harvests", "hi", "lo", "retry", "tries", "blind", "missing", "pose")
+    KEYS = ("harvests", "hi", "lo", "retry", "tries", "blind", "missing", "pose", "takes")
 
     def __init__(self):
         self.harvests = []    # the last ones
@@ -41,6 +41,8 @@ class T:
         self.missing = 0.0    # no table there until then
         self.pose = None      # (x, y, facing) in the building: where its prompt last worked, if easy to walk to
         self.seen = 0.0       # its ready icon showed at this time, before we expected it
+        self.takes = 0.0      # its grow time, read off the bar on its own screen (0: not read)
+        self.read = 0         # that was read in this session (1), or couldn't be (2 tries)
 
     @property
     def last(self):
@@ -60,6 +62,8 @@ class RoomTimes:
     def _own(self, t):
         """This table's grow time, or None. The bot may have come a while after it was ready, so it's most likely
         the possible time just below; unless the table was still growing then."""
+        if t.takes:
+            return t.takes
         if not t.hi:
             return None
         hi = min(t.hi[-3:])
@@ -134,7 +138,10 @@ class RoomTimes:
             if age < 0.9 * before and x.lo < age:
                 # ready much sooner than it used to be: upgrades. The others most likely got them too.
                 for y in self.tables.values():
-                    y.hi, y.lo = [], 0.0
+                    if y.read != 1 or y is x:
+                        y.hi, y.lo, y.takes = [], 0.0, 0.0
+            elif x.takes and age < x.takes - 20:
+                x.takes = 0.0
             x.hi = (x.hi + [age])[-6:]
             if x.lo >= age:
                 x.lo = 0.0
@@ -159,6 +166,36 @@ class RoomTimes:
             return min(ahead)[1]
         return None
 
+    # ------------------------------------------------------------ the bar on the table's own screen
+    def unread(self, now):
+        """Tables worth a look at their bar while there's time: not read in this session yet, and grown far enough for
+        the bar to be exact."""
+        out = []
+        for i, x in self.tables.items():
+            if x.last and not x.read and not x.missing and 9 * 60 < now - x.last < LONGEST and self.due_time(i) - now > 25:
+                out.append(i)
+        return out
+
+    def not_read(self, table_id):
+        self.tables[table_id].read = 2
+
+    def grown(self, table_id, t, part):
+        """Its bar shows how much of it has grown: that gives the time it takes, whatever upgrades it has."""
+        x = self.tables[table_id]
+        x.seen, x.retry, x.tries, x.blind, x.missing = 0.0, 0.0, 0, 0, 0.0
+        if x.last is None:  # never harvested by the bot: about when it's ready
+            x.retry = t + max(20, (1 - part) * BASE)
+            return
+        age = t - x.last
+        if part < 0.05 or age > LONGEST:
+            x.read = 2
+            x.retry = t + max(20, (1 - part) * BASE)
+            return
+        x.takes = max(age / min(part + 0.005, 1), age + 12)  # the bar is about 1% exact; not ready yet, so at least this
+        x.lo, x.read = 0.0, 1
+        if table_id == self.probe:
+            self.probe = 0
+
     def mark_not_ready(self, table_id, t):
         x = self.tables[table_id]
         x.seen = 0.0
@@ -170,6 +207,8 @@ class RoomTimes:
         age = t - x.last
         if age <= LONGEST:
             x.lo = max(x.lo, age)
+            if x.takes and x.takes < age + 30:
+                x.takes = age + 30
             x.hi = [h for h in x.hi if h > age - 90]  # it takes longer now (a new wipe, without the upgrades)
             x.retry = 0.0  # grow_time() knows when to look next
         else:

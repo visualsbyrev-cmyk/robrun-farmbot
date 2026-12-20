@@ -49,6 +49,38 @@ def safe_open(img) -> bool:
     return safe_kind(img) is not None
 
 
+# The grow table's own screen ("Open" in its menu): six plants, each with a white bar that shows how far it has grown.
+BARS = [(x, y) for y in (221, 334) for x in (461, 574, 687)]   # where each bar starts
+BAR_LEN = 100.2
+
+
+def growth(img):
+    """How far the plants of an opened grow table have grown (0-1; the one that's furthest behind), or None when that
+    screen isn't open."""
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    out = []
+    for x, y in BARS:
+        take = hsv[y + 9:y + 27, x + 34:x + 68]  # the green word TAKE under it
+        if ((take[..., 0] > 28) & (take[..., 0] < 45) & (take[..., 1] > 130) & (take[..., 2] > 170)).mean() < 0.12:
+            continue  # no plant in this pot
+        row = np.clip((g[y - 1:y + 2, x - 1:x + 103].mean(axis=0) - 110) / 110, 0, 1)  # half a pixel counts as half
+        n = float(row.sum())
+        if row[int(n) + 4:].sum() > 1.5:
+            return None  # white further on: something else lies over it
+        out.append(min(1.0, n / BAR_LEN))
+    return min(out) if len(out) >= 2 else None
+
+
+def menu_choice(img):
+    """Which line of a grow table's menu has the green frame: 0 Harvest, 1 Open, 2 Modification, or None."""
+    hsv = cv2.cvtColor(img[478:572, 762:904], cv2.COLOR_BGR2HSV)
+    lime = (hsv[..., 0] > 28) & (hsv[..., 0] < 45) & (hsv[..., 1] > 120) & (hsv[..., 2] > 150)
+    n = [int(lime[a:a + 36].sum()) for a in (2, 30, 58)]
+    k = int(np.argmax(n))
+    return k if n[k] > 120 else None
+
+
 def bag_open(img) -> bool:
     """The BAG panel is showing (Tab, or at the safe)."""
     return _present(img, BAG_HEADER, (810, 100, 890, 145))

@@ -1109,8 +1109,40 @@ class Bot:
             await self.walk(0.2)  # the prompt only shows close by
         return "unknown"
 
+    async def read_growth(self):
+        """Standing at a growing table with its menu up: open its own screen ("Open", the line under Harvest), read how
+        far it has grown (0-1) and close it again. None if that didn't work. Nothing in there gets clicked."""
+        img, d = await self.see("_grow")
+        if not d["table_menu"] or d["harvest_menu"]:
+            return None
+        x, y = round(715 * self.fx), round(402 * self.fx)
+        if inventory.menu_choice(img) != 1:
+            await self.call("scroll", x=x, y=y, down=1, mode="foreground")
+            await asyncio.sleep(0.25)
+            img, _ = await self.see("_grow")
+        f = None
+        if inventory.menu_choice(img) == 1:
+            await self.call("press_key", keys="interact", mode="foreground")
+            for _ in range(6):
+                await asyncio.sleep(0.2)
+                img, _ = await self.see("_grow")
+                f = inventory.growth(img)
+                if f is not None:
+                    break
+            for _ in range(3):
+                if inventory.growth(img) is None and not inventory.bag_open(img):
+                    break
+                await self.call("press_key", keys="esc", mode="foreground")
+                await asyncio.sleep(0.4)
+                img, _ = await self.see("_grow")
+        if inventory.menu_choice(img) in (1, 2):  # back to Harvest: that's what the interact key must do here
+            await self.call("scroll", x=x, y=y, down=-inventory.menu_choice(img), mode="foreground")
+            await asyncio.sleep(0.15)
+        return f
+
     async def wait_at(self, i):
-        """Wait next to the table that's ready next, instead of wandering about."""
+        """Wait next to the table that's ready next, instead of wandering about; looking over the room, so a table
+        that's ready sooner than expected is seen (2026-12-20: five of them were, behind the bot's back)."""
         import math
         d = learned.base_dir()
         _, _, h, p = await self.locate()
@@ -1120,6 +1152,13 @@ class Bot:
         if math.dist(here, basemap.TABLES[i - 1]) > 2.2:
             stand = min(basemap.stands(i - 1), key=lambda q: basemap.way_length(here, q))
             await self.walk_in_room(learned.to_map(stand, d), tol=0.9, max_steps=20)
+            _, _, h, p = await self.locate()
+            if p is None:
+                return
+            here = learned.to_building(learned.body(p, h), d)
+        way = basemap.best_view(here)
+        if way is not None:
+            await self.face(way + d)
 
     async def visit_table(self, sched, tid) -> str:
         """Walk to a scheduled harvest spot (minimap) and face its table the way we did when we harvested it.
@@ -2144,11 +2183,14 @@ async def main(a):
                             if res == "icon":  # ready, but its prompt doesn't show from here: walk up to the icon
                                 res = "menu" if await bot.goto("ready", max_steps=14) else "unknown"
                             if res != "menu":
-                                if res == "not_ready":
+                                grown = await bot.read_growth() if res == "not_ready" else None
+                                if grown is not None:
+                                    sched.grown(tid, time.time(), grown)
+                                elif res == "not_ready":
                                     sched.mark_not_ready(tid, time.time())
                                 else:
                                     sched.postpone(tid, time.time(), arrived=bot.at_table)
-                                what = ("still growing" if res == "not_ready" else "no table there" if sched.tables[tid].missing
+                                what = (f"{100 * grown:.0f}% grown" if grown is not None else "still growing" if res == "not_ready" else "no table there" if sched.tables[tid].missing
                                         else "couldn't see it")
                                 print(f"  table {tid}: {what}, next look in ~{max(0, sched.due_time(tid) - time.time()) / 60:.0f} min")
                                 sched.save(SCHED_PATH)
@@ -2174,6 +2216,26 @@ async def main(a):
                                 continue
                             elif bag:
                                 carrying = False
+                        # time to spare: read off each table once how long it really takes
+                        look = sched.unread(now)
+                        if look and wait > 25:
+                            here = learned.in_building(bot.last_pos, bot.last_heading)
+                            tid = look[0] if here is None else min(look, key=lambda i: min(basemap.way_length(here[0], q) for q in basemap.stands(i - 1)))
+                            tb = sched.tables[tid]
+                            res = await bot.visit_room_table(tid, pose=tb.pose)
+                            if res == "menu":
+                                target = tid  # ready already
+                                continue
+                            grown = await bot.read_growth() if res == "not_ready" else None
+                            if grown is None:
+                                sched.not_read(tid)
+                                print(f"  table {tid}: couldn't read how far it has grown")
+                            else:
+                                sched.grown(tid, time.time(), grown)
+                                print(f"  table {tid}: {100 * grown:.0f}% grown, takes {sched.grow_time(tid) / 60:.1f} min, "
+                                      f"ready in {max(0, sched.due_time(tid) - time.time()) / 60:.1f} min")
+                                sched.save(SCHED_PATH)
+                            continue
                         nxt = sched.next_table()
                         await bot.wait_at(nxt)
                         wait = sched.seconds_until_next(time.time())
