@@ -257,6 +257,13 @@ class TestHouseTrip(unittest.TestCase):
             self.assertIs(ok, True, self.said)
             self.safe_and_home(w, seed)
 
+    def test_each_place_is_its_own(self):
+        """Trip of 2026-12-20: at living room 2 the prompt of living room 1 still showed, so that one was opened twice."""
+        for seed in range(12):
+            w = World(30 * seed, IN_ROOM[seed % 8], seed=seed, low=SAFE_AT, noise=0.2)
+            self.trip(w, look_only=True)
+            self.assertEqual([x[5:] for x in w.log if x.startswith("safe")], list(SAFE_AT), self.said)
+
     def test_look_only(self):
         """Opens what's there, puts nothing in."""
         w = World(310, IN_ROOM[3], seed=2, low=SAFE_AT)

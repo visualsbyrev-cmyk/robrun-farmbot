@@ -128,8 +128,9 @@ class RoomTimes:
         age = t - x.last if x.last else None
         if age is not None and age < 25:
             return  # the same harvest seen twice
+        before = self.grow_time(table_id)
+        shown = age is not None and (x.lo > 0 or age < 0.97 * before)  # this harvest says something about its time
         if age is not None and MIN_AGE <= age <= LONGEST:
-            before = self.grow_time(table_id)
             if age < 0.9 * before and x.lo < age:
                 # ready much sooner than it used to be: upgrades. The others most likely got them too.
                 for y in self.tables.values():
@@ -137,7 +138,7 @@ class RoomTimes:
             x.hi = (x.hi + [age])[-6:]
             if x.lo >= age:
                 x.lo = 0.0
-        if table_id == self.probe and age is not None:
+        if table_id == self.probe and shown:
             self.probe = 0  # it has shown its time: done for this session
         elif self.probe is None:
             self.probe = table_id
@@ -225,6 +226,9 @@ class RoomTimes:
         for t in s.tables.values():  # a new session: look again at once
             t.retry, t.tries, t.blind, t.missing = 0.0, 0, 0, 0.0
             t.lo = 0.0  # upgrades may have been bought since: it may be ready sooner than it ever was
+        growing = [(t.last, i) for i, t in s.tables.items() if t.last and time.time() < s.due_time(i)]
+        if len(growing) == len(s.tables):  # started while everything grows: the one harvested first is checked early
+            s.probe = min(growing)[1]
         return s
 
 

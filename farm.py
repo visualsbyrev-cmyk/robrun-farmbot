@@ -846,6 +846,13 @@ class Bot:
                 _, _, h, p = await self.locate()
                 if p is None:
                     return None
+            for _ in range(4):  # in a row, a prompt only counts from in front of the right one
+                if "door" in heads or p is None or h is None or math.dist(p, stand) <= 0.6:
+                    break
+                await self.nudge(stand, p, h)
+                _, _, h, p = await self.locate()
+            if p is None or h is None:
+                return None
             side = 1 - min(k, 4) / 2  # from the outer side of the place to its inner side
             way = math.degrees(math.atan2(at[0] + side * out[0] - p[0], at[1] + side * out[1] - p[1]))
             img, _, h, p = await self.face(way + ((0, 0, 0, 14, -14)[k % 5] if "door" in heads else 0), tol=6)

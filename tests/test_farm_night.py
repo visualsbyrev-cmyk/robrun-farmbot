@@ -202,6 +202,9 @@ class TestNight(unittest.TestCase):
         learned._D.update({"base_dir": w.d % 360, "reader": 2, "angle_samples": [w.d % 180] * 20,
                            "walk_samples": [[t / 10, 0.59 + 0.245 * t] for t in range(1, 15)] * 2, **(keep or {})})
         clock = mock.Mock(time=lambda: w.t, perf_counter=lambda: w.t, strftime=real_time.strftime, localtime=real_time.localtime)
+        patch = mock.patch.object(roomtimes, "time", clock)  # what "now" is when the saved times are read
+        patch.start()
+        self.addCleanup(patch.stop)
         real_sleep = asyncio.sleep
 
         async def sleep(s=0):
