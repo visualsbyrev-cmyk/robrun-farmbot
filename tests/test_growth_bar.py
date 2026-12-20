@@ -31,6 +31,13 @@ class TestBar(unittest.TestCase):
     def test_empty_pots_do_not_count(self):
         self.assertAlmostEqual(inventory.growth(screen([0.5, 0.5, None, None, None, None])), 0.5, delta=0.015)
 
+    def test_ripe_plants_have_no_bar(self):
+        """2026-12-20 10:00: read as 0% grown, and the ready table was left alone for an hour."""
+        img = screen([1] * 6)
+        for x, y in inventory.BARS:
+            img[y - 1:y + 3, x:x + 102] = 49
+        self.assertEqual(inventory.growth(img), 1.0)
+
     def test_no_such_screen(self):
         self.assertIsNone(inventory.growth(screen([None] * 6)))
 
@@ -46,6 +53,12 @@ class TestTimetable(unittest.TestCase):
         self.assertNotIn(2, s.unread(now))
         self.assertAlmostEqual(s.due_time(2), now - 1200 + 1960 + AFTER, delta=20)
         self.assertAlmostEqual(s.due_time(3), now - 1200 + 1806 + AFTER, delta=1)
+
+    def test_ripe_is_due_at_once(self):
+        s, now = RoomTimes(), time.time()
+        s.tables[1].harvests, s.tables[1].takes = [now - 1830], 1806
+        s.grown(1, now, 1.0)
+        self.assertLessEqual(s.due_time(1), now + AFTER)
 
     def test_still_growing_when_it_should_be_ready(self):
         s, now = RoomTimes(), time.time()

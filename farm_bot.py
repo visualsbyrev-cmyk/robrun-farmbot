@@ -55,6 +55,14 @@ def white_text(img: np.ndarray, h) -> float:
     return float(((roi[..., 2] > 200) & (roi[..., 1] < 50)).mean())
 
 
+OPEN_WORD = (795, 517, 838, 532)  # the line under Harvest in a grow table's menu
+
+
+def _word_lit(img, box):
+    x0, y0, x1, y1 = box
+    return float((cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY) > 200).mean()) > 0.08
+
+
 COARSE = 0.5        # fast search runs on a half-size grey image ...
 COARSE_SLACK = 0.15  # ... with a looser threshold, then each candidate is re-scored at full size in colour
 _SCALED = {}
@@ -192,7 +200,10 @@ def detect(img: np.ndarray) -> dict:
                 find(img[my0:my1, mx0:mx1], TPL["harvest_menu"], MENU_SCALES, TABLE_MENU_THRESH)]
     any_menu = [h for h in any_menu if lime_fraction(img[h[2]:h[2] + h[4], h[1]:h[1] + h[3]]) > 0.03]
     # active Harvest: strong match (0.90, as before) + white text; greyed-out "Harvest" has no white text
-    menu = [h for h in any_menu if h[0] >= MENU_THRESH and white_text(img, h) > 0.02]
+    # A leaf behind the see-through menu can spoil the match (0.87 for 30 s, 2026-12-20: a ready table was left for an
+    # hour). Then the words decide: lit 0.074-0.078, greyed 0.000; "Open" under it is always white in a table's menu.
+    menu = [h for h in any_menu if (h[0] >= MENU_THRESH and white_text(img, h) > 0.02)
+            or (white_text(img, h) > 0.05 and _word_lit(img, OPEN_WORD))]
     return {"ready": ready, "growing": growing, "harvest_menu": menu[:1], "table_menu": any_menu[:1]}
 
 

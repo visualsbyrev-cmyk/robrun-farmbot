@@ -56,7 +56,7 @@ BAR_LEN = 100.2
 
 def growth(img):
     """How far the plants of an opened grow table have grown (0-1; the one that's furthest behind), or None when that
-    screen isn't open."""
+    screen isn't open. A ripe plant has no bar at all any more, not even its grey track: 1.0."""
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     out = []
@@ -64,6 +64,9 @@ def growth(img):
         take = hsv[y + 9:y + 27, x + 34:x + 68]  # the green word TAKE under it
         if ((take[..., 0] > 28) & (take[..., 0] < 45) & (take[..., 1] > 130) & (take[..., 2] > 170)).mean() < 0.12:
             continue  # no plant in this pot
+        if g[y - 1:y + 2, x + 2:x + 98].mean() < 70:  # panel 49, grey track 100, white 234
+            out.append(1.0)
+            continue
         row = np.clip((g[y - 1:y + 2, x - 1:x + 103].mean(axis=0) - 110) / 110, 0, 1)  # half a pixel counts as half
         n = float(row.sum())
         if row[int(n) + 4:].sum() > 1.5:

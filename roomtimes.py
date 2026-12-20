@@ -189,6 +189,10 @@ class RoomTimes:
             x.retry = t + max(20, (1 - part) * BASE)
             return
         age = t - x.last
+        if part >= 1:  # ripe: it has been ready for a while at most
+            x.read, x.retry = 1, t
+            x.takes = min(x.takes or age, age)
+            return
         if part < 0.05 or age > LONGEST:
             x.read = -2
             x.retry = t + max(20, (1 - part) * BASE)

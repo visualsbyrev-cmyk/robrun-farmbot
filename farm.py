@@ -2282,6 +2282,9 @@ async def main(a):
                                     target = tid
                                     continue
                                 grown = await bot.read_growth(tid) if res == "not_ready" else None
+                                if grown == 1 and await bot.wait_ripe(5):  # ripe, only its menu wasn't read as lit
+                                    target = tid
+                                    continue
                                 if grown is not None:
                                     sched.grown(tid, time.time(), grown)
                                 elif res == "not_ready":
@@ -2296,6 +2299,13 @@ async def main(a):
                                     await bot.return_home()
                             continue
                         target = None
+                        if d["ready"] and now >= no_icons:  # a ready sign while nothing is due: believe the sign
+                            at = learned.in_building(bot.last_pos, bot.last_heading)
+                            early = at and sched.saw_icon(*at, now)
+                            no_icons = now + 240  # once, in case it's a false alarm
+                            if early:
+                                print(f"  table {early} shows its ready sign: going there")
+                                continue
                         wait = sched.seconds_until_next(now)
                         # nothing to harvest for a while: empty the bag, then stand still until the next table is ready
                         if carrying and not a.no_idle_bank and not bot.safe_full and wait > 100 and now >= no_storage:
