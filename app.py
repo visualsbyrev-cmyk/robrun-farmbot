@@ -577,6 +577,7 @@ def safe_crop():
     return buf.tobytes() if ok else None
 
 
+_safe_last = [None]  # the last one that could be read
 _safe_cache = {}  # screenshot path -> value in $ (or None if it couldn't be read for sure)
 
 
@@ -604,10 +605,11 @@ def _ocr_value(img, scale):
 
 
 def safe_value():
-    """$ value of the safe from the last time the bot had it open (None = not read yet / unsure)."""
+    """$ value of the safe from the last time the bot had it open and the number could be read (the game's info box
+    about an item sometimes covers it). None = not read yet."""
     fs = safe_frames_saved()
     if not fs:
-        return None
+        return _safe_last[0]
     f = fs[-1]
     if f not in _safe_cache:
         _safe_cache[f] = None  # reading (in the background)
@@ -619,8 +621,9 @@ def safe_value():
                 return
             a, b = _ocr_value(img, 4), _ocr_value(img, 6)
             _safe_cache[f] = a if a is not None and (a == b or b is None) else (b if a is None else None)
+            _safe_last[0] = _safe_cache[f] if _safe_cache[f] is not None else _safe_last[0]
         threading.Thread(target=work, daemon=True).start()
-    return _safe_cache[f]
+    return _safe_cache[f] if _safe_cache[f] is not None else _safe_last[0]
 
 
 # ---------------------------------------------------------------- auto-update
