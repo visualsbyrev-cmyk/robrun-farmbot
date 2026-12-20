@@ -41,14 +41,15 @@ turns it off and **Move** lets you drag it anywhere on the game (press **Done** 
 
 **Nothing to set up.** Every grow room is built the same inside, so when you press Start in yours the bot sees which way
 the base faces and knows where the six tables and your safe or Large Nightstand stand. A new wipe or a new base needs
-nothing either. It works out your grow time by itself, also when you buy a Fan, Water Pump or UV Lamp, and between
-rounds it waits next to the table that's ready next. If it ever can't find your storage, stop the bot, stand right in
+nothing either. Between rounds it opens each table's own screen once and reads the bar on its plants, so it knows to the
+minute when that table is ready, whatever Fan, Water Pump or UV Lamp you have. Then it waits next to the one that's
+ready next. If it ever can't find your storage, stop the bot, stand right in
 front of it so its prompt shows, and press **Base > Show it my storage**.
 
-**Safes in your house?** Turn on **Base > House safes**. When the grow room's storage **and** the bag are full,
-the bot takes the weed to your house's safes. Nothing to record or set up: every house is built the same, so it
+**Safes or Large Nightstands in your house?** Turn on **Base > House safes**. When the grow room's storage **and** the
+bag are full, the bot takes the weed there: two places in the living room, five in the garage. Nothing to record or set up: every house is built the same, so it
 already knows the way. It **closes every door behind it** and checks on screen that it's shut before it moves on
-(an open door lets raiders in), finds out on the first trip where your safes stand, fills them one after the other
+(an open door lets raiders in), finds out on the first trip which places you use, fills them one after the other
 and comes back to farm. **Try it** sends it on one trip with what's in your bag so you can watch. It needs the
 **house**: with the trailer it finds no front door, comes back and says so. Off (the default), the bot stays in the
 grow room and stops when the storage and the bag are full.
@@ -58,8 +59,8 @@ grow room and stops when the storage and the bag are full.
 - It plays with real keyboard and mouse input and briefly brings the game to the front when it moves,
   so leave the PC alone while it runs (watching something on a second screen is fine).
 - It deposits into a **safe in or next to your grow room**. Keep some free bag slots. When the safe is
-  full it takes the weed to your other safes if you showed it the way (above); otherwise it stops and
-  tells you: empty it and press Start again.
+  full it takes the weed to your house if **House safes** is on (above); otherwise it stops and tells you:
+  empty it and press Start again.
 - It only ever puts **weed** in a safe. If a full safe pushes one of its items into your bag (the game
   swaps when you quick-transfer into a full safe), the bot puts it straight back.
 - If the bot gets stuck it walks back into the grow room and tries again; the **Activity** list in the

@@ -29,7 +29,7 @@ nightstand are. The same after a new wipe.
 Can't it find your storage? Stop the bot, stand in front of it, then: Base > Show it my storage.
 If it keeps walking to the wrong places: Base > Forget my base.
 
-Safes in your house? In the app: Base > House safes > Turn on. The bot knows the way and closes every door.
+Safes or Large Nightstands in your house? In the app: Base > House safes > Turn on. The bot knows the way and closes every door.
 (Needs the house, not the trailer.)
 
 Something went wrong? In the app: Farm > Send report. It sends the logs and the last minutes of game screenshots

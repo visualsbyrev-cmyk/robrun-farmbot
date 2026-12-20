@@ -312,7 +312,7 @@ ol.steps b{font-weight:700}
     </div>
     <div class="plate">
       <div class="lrow"><span class="sect">House safes</span><span class="chip dim" id="hChip">Off</span></div>
-      <p class="sub" style="margin:4px 0 12px">When your grow room storage <b>and</b> your bag are full, the bot takes the weed to the safes in your house. It already knows the way, closes every door behind it and checks that it's shut. <b>Needs the house</b>, it doesn't work with the trailer yet.</p>
+      <p class="sub" style="margin:4px 0 12px">When your grow room storage <b>and</b> your bag are full, the bot takes the weed to the safes or Large Nightstands in your house (two places in the living room, five in the garage). It already knows the way, closes every door behind it and checks that it's shut. <b>Needs the house</b>, it doesn't work with the trailer yet.</p>
       <div class="btnrow">
         <button type="button" class="lime" id="bHouse">Turn on</button>
         <button type="button" id="bTry">Try it</button>
@@ -389,7 +389,7 @@ const NUMS = [
 ];
 const BOOLS = [
   { k: "fast_harvest", l: "Fast harvest", h: "Move on the moment a harvest finishes" },
-  { k: "house_safes", l: "House safes", h: "Take the weed to your house's safes when the grow room storage and the bag are full. Off: the bot stops then." },
+  { k: "house_safes", l: "House safes", h: "Take the weed to your house's safes or nightstands when the grow room storage and the bag are full. Off: the bot stops then." },
   { k: "idle_bank", l: "Deposit while waiting", h: "Empty the bag into the safe in downtime" },
   { k: "visit_tables", l: "Visit every table", h: "Walk round when no ready plant is in view" },
   { k: "overlay", l: "In-game overlay", h: "A small strip over the game showing what the bot is doing. Clicks go through it." },
@@ -552,7 +552,7 @@ function render(s) {
   $("hChip").textContent = on ? "On" : "Off"; $("hChip").className = "chip " + (on ? "gr" : "dim");
   $("bHouse").textContent = on ? "Turn off" : "Turn on"; $("bHouse").className = on ? "" : "lime";
   $("bTry").disabled = running || !on;
-  $("houseNote").textContent = !on ? "" : L.house == null ? "Finds your safes on the first trip." : L.house ? `${L.house} safe${L.house === 1 ? "" : "s"} found so far.` : "Found no safe in your house.";
+  $("houseNote").textContent = !on ? "" : L.house == null ? "Finds your safes and nightstands on the first trip." : L.house ? `${L.house} found so far.` : "Found no safe or nightstand in your house.";
 
   if (!saved) { saved = s.settings; buildSettings(saved); }
   last.settings = s.settings;
