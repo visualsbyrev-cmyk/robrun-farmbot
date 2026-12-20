@@ -42,7 +42,7 @@ class T:
         self.pose = None      # (x, y, facing) in the building: where its prompt last worked, if easy to walk to
         self.seen = 0.0       # its ready icon showed at this time, before we expected it
         self.takes = 0.0      # its grow time, read off the bar on its own screen (0: not read)
-        self.read = 0         # that was read in this session (1), or couldn't be (2 tries)
+        self.read = 0         # that was read in this session (1), or couldn't be (-1, -2: tries)
 
     @property
     def last(self):
@@ -172,12 +172,12 @@ class RoomTimes:
         the bar to be exact."""
         out = []
         for i, x in self.tables.items():
-            if x.last and not x.read and not x.missing and 9 * 60 < now - x.last < LONGEST and self.due_time(i) - now > 25:
+            if x.last and x.read in (0, -1) and not x.missing and 9 * 60 < now - x.last < LONGEST and self.due_time(i) - now > 25:
                 out.append(i)
         return out
 
     def not_read(self, table_id):
-        self.tables[table_id].read = 2
+        self.tables[table_id].read -= 1  # two tries
 
     def grown(self, table_id, t, part):
         """Its bar shows how much of it has grown: that gives the time it takes, whatever upgrades it has."""
@@ -188,7 +188,7 @@ class RoomTimes:
             return
         age = t - x.last
         if part < 0.05 or age > LONGEST:
-            x.read = 2
+            x.read = -2
             x.retry = t + max(20, (1 - part) * BASE)
             return
         x.takes = max(age / min(part + 0.005, 1), age + 12)  # the bar is about 1% exact; not ready yet, so at least this

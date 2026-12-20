@@ -1064,6 +1064,16 @@ class Bot:
             p = p2 or nxt
         return False
 
+    def menu_table(self):
+        """Which table (1-6) the menu in the last screenshot belongs to, or None when that isn't clear."""
+        if self.pos_frame != self.n or self.last_pos is None:
+            return None
+        at = learned.in_building(self.last_pos, self.last_heading)
+        if at is None:
+            return None
+        (miss, i), (second, _) = basemap.looked_at(*at)[:2]
+        return i + 1 if miss < 38 and second - miss > 12 else None
+
     async def visit_room_table(self, i, pose=None, other=False) -> str:
         """Go to table i (1-6) of the grow room and look at it. Like visit_table, but the places are known: stand in
         the walkway next to it and face its middle. `pose` (x, y, facing in the building): where its prompt worked last
@@ -1099,21 +1109,22 @@ class Bot:
                 _, d_ = await self.see("_visit")
                 if d_["harvest_menu"]:
                     return "menu"
-                grey = grey or bool(d_["table_menu"])
+                if d_["table_menu"]:
+                    if self.menu_table() == i:  # its own menu, Harvest greyed: still growing. Stay there, looking at it
+                        return "not_ready"
+                    grey = True  # a neighbour's
                 icon = icon or bool(d_["ready"])
             if icon:
                 return "icon"
-            if grey:  # its prompt is up and Harvest is greyed: still growing
-                return "not_ready"
             await self.face(facing)
             await self.walk(0.2)  # the prompt only shows close by
-        return "unknown"
+        return "not_ready" if grey else "unknown"
 
-    async def read_growth(self):
-        """Standing at a growing table with its menu up: open its own screen ("Open", the line under Harvest), read how
+    async def read_growth(self, i):
+        """Standing at growing table i with its menu up: open its own screen ("Open", the line under Harvest), read how
         far it has grown (0-1) and close it again. None if that didn't work. Nothing in there gets clicked."""
         img, d = await self.see("_grow")
-        if not d["table_menu"] or d["harvest_menu"]:
+        if not d["table_menu"] or d["harvest_menu"] or self.menu_table() != i:
             return None
         x, y = round(715 * self.fx), round(402 * self.fx)
         if inventory.menu_choice(img) != 1:
@@ -2183,7 +2194,7 @@ async def main(a):
                             if res == "icon":  # ready, but its prompt doesn't show from here: walk up to the icon
                                 res = "menu" if await bot.goto("ready", max_steps=14) else "unknown"
                             if res != "menu":
-                                grown = await bot.read_growth() if res == "not_ready" else None
+                                grown = await bot.read_growth(tid) if res == "not_ready" else None
                                 if grown is not None:
                                     sched.grown(tid, time.time(), grown)
                                 elif res == "not_ready":
@@ -2226,7 +2237,7 @@ async def main(a):
                             if res == "menu":
                                 target = tid  # ready already
                                 continue
-                            grown = await bot.read_growth() if res == "not_ready" else None
+                            grown = await bot.read_growth(tid) if res == "not_ready" else None
                             if grown is None:
                                 sched.not_read(tid)
                                 print(f"  table {tid}: couldn't read how far it has grown")

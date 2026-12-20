@@ -154,12 +154,16 @@ class NightBot(farm.Bot):
             w.ready_at[i] = w.t + w.grow(i, w.t)
             w.bagged += 2
 
-    async def read_growth(self):
+    async def read_growth(self, i):
         w = self.w
+        await self.see("_grow")
+        if self.menu_table() != i:
+            return None
         r = w.reach()
         w.t += 1.5
         if r is None or r[1] or not w.bars:
             return None
+        assert r[0] == i, f"read table {r[0]} as table {i}"
         self.read = getattr(self, "read", 0) + 1
         left = w.ready_at[r[0]] - w.t
         return max(0.0, int((1 - left / w.grow(r[0], w.t)) * 180) / 180)
