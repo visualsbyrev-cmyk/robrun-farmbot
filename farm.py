@@ -1072,7 +1072,7 @@ class Bot:
         if at is None:
             return None
         (far, i), (second, _) = basemap.looked_at(*at)[:2]
-        return i + 1 if far < 1.1 and second - far > 0.3 else None
+        return i + 1 if far < 1.4 and second - far > 0.3 else None
 
     async def stand_by(self, i, stand, here):
         """Go and stand right next to table i (at `stand`, in the building), closer to it than to any other."""
@@ -1086,7 +1086,7 @@ class Bot:
                 return
             me = learned.body(p, h)
             (far, k), (second, _) = basemap.nearest(learned.to_building(me, d))[:2]
-            if k == i - 1 and far < 0.7 and second - far > 0.45:
+            if k == i - 1 and far < 0.9 and second - far > 0.45:
                 return
             await self.nudge(learned.to_map(stand, d), me, h)
 
@@ -1102,11 +1102,11 @@ class Bot:
         if p is None:
             return "unknown"
         here = learned.to_building(learned.body(p, h), d)
-        if pose and not other and basemap.nearest(pose[:2])[0][1] == i - 1:
-            stand = pose[:2]
-        else:
-            stand = (max if other else min)(basemap.stands(i - 1), key=lambda q: basemap.way_length(here, q))
-            pose = None
+        stand = (max if other else min)(basemap.stands(i - 1), key=lambda q: basemap.way_length(here, q))
+        if pose and not other:  # where it worked last time, if that's clearly at this table
+            (far, k), (second, _) = basemap.nearest(pose[:2])[:2]
+            if k == i - 1 and far > 0.3 and second - far > 0.6 and basemap.way_length(here, pose[:2]) < basemap.way_length(here, stand) + 1:
+                stand = pose[:2]
         await self.stand_by(i, stand, here)
         grey = icon = False
         for step in range(3):
@@ -1116,8 +1116,6 @@ class Bot:
             me = learned.body(p, h)
             self.at_table = math.dist(me, table) < 2.6
             facing = math.degrees(math.atan2(table[0] - me[0], table[1] - me[1]))
-            if pose and not other and step == 0 and math.dist(learned.to_building(me, d), pose[:2]) < 1.1:
-                facing = pose[2] + d
             await self.face(facing)
             for turn in (0, -18, 36, -54, 72):  # straight at it, then 18 and 36 degrees to either side
                 if turn:
@@ -1177,7 +1175,7 @@ class Bot:
             return
         here = learned.to_building(learned.body(p, h), d)
         (far, k), (second, _) = basemap.nearest(here)[:2]
-        if k != i - 1 or far > 0.7 or second - far < 0.45:
+        if k != i - 1 or far > 0.9 or second - far < 0.45:
             await self.stand_by(i, min(basemap.stands(i - 1), key=lambda q: basemap.way_length(here, q)), here)
             _, _, h, p = await self.locate()
             if p is None:

@@ -13,11 +13,13 @@ way this player's base faces. Measured on a recorded walk and on 13,000 screensh
 import math
 
 # ---------------------------------------------------------------- the grow room
-# Lines the bot can't walk across: the three table rows, and the wall beside the stairs up to the door.
-WALLS = [((14.9, 20.1), (19.3, 20.1)), ((14.7, 17.1), (19.4, 17.1)), ((14.9, 14.1), (19.7, 14.1)),
-         ((22.2, 7.0), (22.2, 16.9))]
-# Corners to turn at: both ends of each table row, and the foot of the stairs.
-CORNERS = [(13.9, 20.1), (20.3, 20.1), (13.8, 17.1), (20.4, 17.1), (13.9, 14.1), (20.7, 14.1), (22.4, 18.0), (23.2, 16.6)]
+# The three table rows (left, bottom, right, top), and the wall beside the stairs up to the door. From 3,800 pictures of
+# two mornings (2026-12-19 and 20): where the player has stood, and where never.
+ROWS = [(15.4, 19.25, 19.8, 19.95), (15.4, 16.45, 19.8, 17.1), (15.4, 13.2, 19.8, 13.9)]
+WALLS = [((22.2, 7.0), (22.2, 16.9))]
+BODY = 0.3                 # the player's own half width
+# Corners to turn at: round the ends of each table row, and the foot of the stairs.
+CORNERS = [(x, y) for _, y0, _, y1 in ROWS for x in (14.65, 20.5) for y in (y0 - 0.55, y1 + 0.55)] + [(22.4, 18.0), (23.2, 16.6)]
 STAIRS = (23.5, 13.4)      # half way up, in front of the door
 
 
@@ -25,7 +27,8 @@ STAIRS = (23.5, 13.4)      # half way up, in front of the door
 # their time: a table ripens one grow time after its last harvest).
 TABLES = [(16.3, 19.5), (19.2, 20.0), (16.9, 16.8), (19.0, 16.7), (16.5, 13.6), (19.4, 14.0)]
 # The same tables' outlines (left, bottom, right, top).
-BOXES = [(x0, y0, x1, y1) for y0, y1 in ((19.2, 20.4), (16.2, 17.4), (12.8, 14.0)) for x0, x1 in ((15.0, 17.7), (18.1, 20.8))]
+SPLIT = (17.65, 17.6, 18.05)   # where the left table of a row ends and the right one begins
+BOXES = [b for (x0, y0, x1, y1), m in zip(ROWS, SPLIT) for b in ((x0, y0, m, y1), (m, y0, x1, y1))]
 # The walkways between the rows, top to bottom. A table is reached from the one above or below it.
 WALKWAYS = (21.6, 18.3, 15.3, 12.3)
 # The safe or nightstand: three bases' taught spots look at the same point in the corner. Stand here to open it.
@@ -44,10 +47,10 @@ def body(p, facing):
 
 def stands(i):
     """Where to stand for table i (0-5): right next to it, in the walkway above it and in the one below. Not in the
-    middle of a walkway: the menu shows within 0.9 px of a table, and it's always the closest table's."""
-    x = 16.2 if i % 2 == 0 else 19.0
+    middle of a walkway: the menu shows within 1.2 px of a table, and it's always the closest table's."""
+    x = 16.3 if i % 2 == 0 else 18.9
     _, y0, _, y1 = BOXES[i]
-    return [(x, y1 + 0.4), (x, y0 - 0.4)]
+    return [(x, y1 + 0.6), (x, y0 - 0.6)]
 
 
 def nearest(p):
@@ -89,8 +92,30 @@ def _cross(a, b, c, d):
     return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
 
 
+def _through(a, b, box):
+    """Does the line a-b go through the box?"""
+    x0, y0, x1, y1 = box
+    t0, t1 = 0.0, 1.0
+    for p, d, lo, hi in ((a[0], b[0] - a[0], x0, x1), (a[1], b[1] - a[1], y0, y1)):
+        if abs(d) < 1e-9:
+            if not lo < p < hi:
+                return False
+            continue
+        u, v = sorted(((lo - p) / d, (hi - p) / d))
+        t0, t1 = max(t0, u), min(t1, v)
+    return t0 < t1
+
+
 def clear(a, b):
-    return not any(_cross(a, b, c, d) for c, d in WALLS)
+    """Can the player walk straight from a to b? Standing close to a table (or a little off) doesn't count as in it."""
+    if any(_cross(a, b, c, d) for c, d in WALLS):
+        return False
+    for x0, y0, x1, y1 in ROWS:
+        gap = min([BODY, *(max(x0 - p[0], p[0] - x1, y0 - p[1], p[1] - y1) - 0.02 for p in (a, b))])
+        gap = max(gap, -0.2)
+        if _through(a, b, (x0 - gap, y0 - gap, x1 + gap, y1 + gap)):
+            return False
+    return True
 
 
 def room_path(a, b):

@@ -20,7 +20,8 @@ import hotkey  # noqa: E402
 import learned  # noqa: E402
 
 # wall pieces in building coordinates; the gaps are the doorways
-WALLS = basemap.WALLS + [
+WALLS = basemap.WALLS + [side for x0, y0, x1, y1 in basemap.ROWS for side in (
+    ((x0, y0), (x1, y0)), ((x0, y1), (x1, y1)), ((x0, y0), (x0, y1)), ((x1, y0), (x1, y1)))] + [
     ((24.9, 6.9), (24.9, 24.0)), ((22.2, 6.9), (22.7, 6.9)), ((24.6, 6.9), (24.9, 6.9)),       # stairs, front of the container
     ((10.0, 24.0), (24.9, 24.0)), ((10.0, 10.8), (10.0, 24.0)), ((10.0, 10.8), (22.2, 10.8)),  # the grow room
     ((-11.9, -0.5), (-11.9, 4.3)), ((-11.9, 6.1), (-11.9, 11.0)),                              # the house's front

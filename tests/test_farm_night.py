@@ -54,7 +54,7 @@ class Night(World):
     def reach(self):
         """(table under the crosshair, is it ready), if one is close enough for its prompt."""
         for d, i in basemap.nearest(self.pos):  # the game takes the closest one, whichever way the player looks
-            if d < 0.9 and i + 1 in self.tables:
+            if d < 1.2 and i + 1 in self.tables:
                 return i + 1, self.t >= self.ready_at[i + 1]
         return None
 
