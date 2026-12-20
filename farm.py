@@ -2225,6 +2225,8 @@ async def main(a):
                         harvests += 1
                         carrying = True
                         if room:
+                            if pos is None:  # no position in that picture: the player stands still while harvesting, look again
+                                _, _, hd, pos = await bot.read_position("_harvesting")
                             at = learned.in_building(pos, hd)
                             tid = target if at is None else sched.which(*at, now, hint=target)
                             if tid:
