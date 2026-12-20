@@ -1,0 +1,239 @@
+"""When each of the grow room's six tables is ready.
+
+Every grow room has the same six tables (basemap.TABLES), so there is nothing to find or to guess any more: the bot
+books each harvest on the table it looked at, and goes back one grow time later. (The older schedule.py learned spots
+from where harvests happened: 8 to 13 of them for six tables. On two nights only 23 of 148 trips to a "due" spot found
+something to harvest. It's still used when the bot can't tell which way the base faces.)
+
+Grow time: 60 min, and each upgrade on a table takes a part off: Fan 12%, Water Pump 14%, UV Lamp 24% (measured: 60.2 min
+without, 30.1 with all three). So a table whose time isn't known yet is checked at those times instead of every few
+minutes, and after every Start one table is checked early, in case upgrades were bought in between.
+
+Times are seconds (time.time()), tables are numbered 1-6.
+"""
+import json
+import math
+import os
+import time
+
+import basemap
+
+BASE = 60.2 * 60
+OFF = (0.12, 0.14, 0.24)
+STEPS = sorted({round(BASE * (1 - sum(o for k, o in enumerate(OFF) if m >> k & 1))) for m in range(8)})
+LONGEST = 125 * 60        # nothing grows longer; a table that still isn't ready then is checked every few minutes
+AFTER = 8                 # s after the expected time: the bot waits next to the table, a look too early is for nothing
+UNKNOWN_EVERY = 7 * 60    # s between checks of a growing table we have never harvested
+MISSING_FOR = 60 * 60     # s: no table there (fewer than six bought): look again after this
+MIN_AGE = 5 * 60          # a harvest sooner than this after the last one was another table
+
+
+class T:
+    KEYS = ("harvests", "hi", "lo", "retry", "tries", "blind", "missing", "pose")
+
+    def __init__(self):
+        self.harvests = []    # the last ones
+        self.hi = []          # ages at which it was ready: the grow time is at most that
+        self.lo = 0.0         # age at which it was still growing (this round or an earlier one)
+        self.retry = 0.0      # not before this time
+        self.tries = 0        # checks in a row that found it growing
+        self.blind = 0        # checks in a row that didn't see a table at all
+        self.missing = 0.0    # no table there until then
+        self.pose = None      # (x, y, facing) in the building: where its prompt last worked, if easy to walk to
+        self.seen = 0.0       # its ready icon showed at this time, before we expected it
+
+    @property
+    def last(self):
+        return self.harvests[-1] if self.harvests else None
+
+
+class RoomTimes:
+    """Same calls as schedule.Schedule, so the farm loop and the app use either."""
+    room = True
+
+    def __init__(self):
+        self.tables = {i + 1: T() for i in range(len(basemap.TABLES))}
+        self.probe = None     # the table that's checked early this session, until it has shown its grow time
+        self.started = time.time()
+
+    # ------------------------------------------------------------ grow time
+    def _own(self, t):
+        """This table's grow time, or None. The bot may have come a while after it was ready, so it's most likely
+        the possible time just below; unless the table was still growing then."""
+        if not t.hi:
+            return None
+        hi = min(t.hi[-3:])
+        return next((s for s in reversed(STEPS) if t.lo + 5 < s <= hi + 60), None) or hi
+
+    @staticmethod
+    def _after(lo):
+        """It was still growing at age lo: when to look next. A moment later if one of the possible times has just
+        passed (we may have come seconds too early), else at the next possible time."""
+        if any(0 <= lo + 15 - s < 130 for s in STEPS):
+            return lo + 50
+        return next((s for s in STEPS if s > lo), lo + 4 * 60)
+
+    def grow_time(self, table_id=None):
+        """Expected grow time: the table's own, else like the other tables, else the next possible one."""
+        t = self.tables.get(table_id) if table_id else None
+        known = sorted(v for v in (self._own(x) for x in self.tables.values()) if v)
+        lo = t.lo if t else 0.0
+        est = (self._own(t) if t else None) or (known[len(known) // 2] if known else None)
+        if est is None:  # nothing known yet: what one table showed goes for all of them
+            lo = max([lo, *(x.lo for x in self.tables.values())])
+            return min(self._after(lo) if lo else STEPS[0], LONGEST)
+        return min(est if lo < est - 10 else self._after(lo), LONGEST)
+
+    # ------------------------------------------------------------ planning
+    def due_time(self, table_id):
+        t = self.tables[table_id]
+        if t.seen:
+            return t.seen
+        if t.missing:
+            return t.missing
+        if t.last is None:
+            return t.retry  # never harvested: look at it as soon as possible
+        due = t.last + self.grow_time(table_id) + AFTER
+        if table_id == self.probe:
+            due = min(due, t.last + (self._after(t.lo) if t.lo else STEPS[0]) + AFTER)
+        return max(due, t.retry)
+
+    def due_tables(self, now, slack_s=30.0):
+        return [i for d, i in sorted((self.due_time(i), i) for i in self.tables) if d <= now + min(slack_s, 10)]
+
+    def seconds_until_next(self, now):
+        return max(0.0, min(self.due_time(i) for i in self.tables) - now)
+
+    def next_table(self):
+        return min(self.tables, key=self.due_time)
+
+    def resolve(self, table_id):
+        return table_id if table_id in self.tables else None
+
+    # ------------------------------------------------------------ what the bot saw
+    def which(self, p, facing, t, hint=None):
+        """The table of a harvest from building position p looking toward `facing`."""
+        fits = basemap.looked_at(p, facing)
+        free = [(m, i + 1) for m, i in fits if not self.tables[i + 1].last or t - self.tables[i + 1].last >= MIN_AGE]
+        if hint and any(i == hint and m < 45 for m, i in free):
+            return hint
+        return free[0][1] if free else fits[0][1] + 1
+
+    def harvested(self, table_id, t, p=None, facing=None):
+        x = self.tables[table_id]
+        if p is not None:
+            bx, by = basemap.body(p, facing)
+            near = min(abs(by - w) for w in basemap.WALKWAYS) < 0.8 and 13.5 < bx < 21.2
+            x.pose = [round(bx, 2), round(by, 2), round(facing % 360, 1)] if near else None
+        age = t - x.last if x.last else None
+        if age is not None and age < 25:
+            return  # the same harvest seen twice
+        if age is not None and MIN_AGE <= age <= LONGEST:
+            before = self.grow_time(table_id)
+            if age < 0.9 * before and x.lo < age:
+                # ready much sooner than it used to be: upgrades. The others most likely got them too.
+                for y in self.tables.values():
+                    y.hi, y.lo = [], 0.0
+            x.hi = (x.hi + [age])[-6:]
+            if x.lo >= age:
+                x.lo = 0.0
+        if table_id == self.probe and age is not None:
+            self.probe = 0  # it has shown its time: done for this session
+        elif self.probe is None:
+            self.probe = table_id
+        x.harvests = (x.harvests + [t])[-15:]
+        x.retry, x.tries, x.blind, x.missing, x.seen = 0.0, 0, 0, 0.0, 0.0
+
+    def saw_icon(self, p, facing, t):
+        """A ready icon is in view while nothing is due: whose? The nearest table ahead gets a visit."""
+        x, y = basemap.body(p, facing)
+        ahead = []
+        for i, (tx, ty) in enumerate(basemap.TABLES):
+            off = abs((math.degrees(math.atan2(tx - x, ty - y)) - facing + 180) % 360 - 180)
+            last = self.tables[i + 1].last
+            if off < 50 and (last is None or t - last >= MIN_AGE):
+                ahead.append((math.hypot(tx - x, ty - y) + off / 25, i + 1))
+        if ahead:
+            self.tables[min(ahead)[1]].seen = t
+            return min(ahead)[1]
+        return None
+
+    def mark_not_ready(self, table_id, t):
+        x = self.tables[table_id]
+        x.seen = 0.0
+        x.blind, x.missing = 0, 0.0
+        x.tries += 1
+        if x.last is None:
+            x.retry = t + UNKNOWN_EVERY
+            return
+        age = t - x.last
+        if age <= LONGEST:
+            x.lo = max(x.lo, age)
+            x.hi = [h for h in x.hi if h > age - 90]  # it takes longer now (a new wipe, without the upgrades)
+            x.retry = 0.0  # grow_time() knows when to look next
+        else:
+            x.retry = t + 4 * 60
+
+    def postpone(self, table_id, t, arrived=False):
+        """Couldn't see the table. Three times from the right spots: there is none (yet)."""
+        x = self.tables[table_id]
+        x.seen = 0.0
+        x.blind += 1 if arrived else 0
+        x.tries += 1
+        if x.blind >= 3 and (x.last is None or t - x.last > 1.5 * self.grow_time(table_id)):
+            x.missing = t + MISSING_FOR
+        x.retry = t + min(240, 45 * 1.5 ** min(x.tries, 5))
+
+    # ------------------------------------------------------------ saved between sessions
+    def save(self, path):
+        d = {"version": 2, "tables": {str(i): {k: getattr(t, k) for k in T.KEYS} for i, t in self.tables.items()}}
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, indent=1)
+        for i in range(20):  # Windows: fails while the app is reading the file
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                time.sleep(0.05 * (i + 1))
+
+    @classmethod
+    def load(cls, path, to_building=None):
+        """to_building(map position, heading) -> (building position, facing): needed to take over the spots an older
+        version saved. Anything unreadable gives an empty timetable: every table is checked once."""
+        s = cls()
+        try:
+            with open(path, encoding="utf-8") as f:
+                d = json.load(f)
+            if d.get("version") == 2:
+                for i, v in d["tables"].items():
+                    for k in T.KEYS:
+                        setattr(s.tables[int(i)], k, v.get(k, getattr(s.tables[int(i)], k)))
+            elif to_building:
+                for v in d.get("tables", []):
+                    if not v.get("positions") or not v.get("headings"):
+                        continue
+                    p, h = to_building(v["positions"][-1], v["headings"][-1])
+                    miss, i = basemap.looked_at(p, h)[0]
+                    if miss < 60:
+                        s.tables[i + 1].harvests += v.get("harvests", [])
+                for t in s.tables.values():
+                    t.harvests = sorted(set(t.harvests))[-15:]
+                    t.hi = [b - a for a, b in zip(t.harvests, t.harvests[1:]) if 25 * 60 <= b - a <= LONGEST][-3:]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+            return cls()
+        for t in s.tables.values():  # a new session: look again at once
+            t.retry, t.tries, t.blind, t.missing = 0.0, 0, 0, 0.0
+            t.lo = 0.0  # upgrades may have been bought since: it may be ready sooner than it ever was
+        return s
+
+
+def saved_by_room(path):
+    """The saved timetable if it's one of these, else None."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            if json.load(f).get("version") != 2:
+                return None
+    except (OSError, ValueError, AttributeError):
+        return None
+    return RoomTimes.load(path)

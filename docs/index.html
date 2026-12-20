@@ -201,7 +201,7 @@
           <div class="a-page" data-apane="base" hidden>
             <div class="a-plate">
               <span class="a-sect">Your base</span>
-              <p class="a-sub">The bot learns your base by itself while it farms: how your building sits on the minimap, where your tables are, and where your safe is.</p>
+              <p class="a-sub">Nothing to set up. Every grow room is built the same, so the bot knows where your tables and your safe or nightstand are as soon as you press Start.</p>
               <div class="a-facts">
                 <div class="a-tile"><span class="a-cap">Tables</span><b>6</b></div>
                 <div class="a-tile yes"><span class="a-cap">Safe</span><b>Found</b></div>
@@ -311,7 +311,7 @@
         <p class="feat-k">Farm</p>
         <h3>Harvests on a timetable</h3>
         <ul>
-          <li>Remembers every spot it harvested from and learns your regrow time (about 31 min with UV lamps).</li>
+          <li>Keeps a timetable for each of the six tables and works out your grow time (60 min, down to 30 with all upgrades).</li>
           <li>Tells ready from growing by the icon's check or clock, even under purple grow lights.</li>
           <li>Moves on as soon as Harvest greys out (~7 s), and walks round far tables it can't see.</li>
         </ul>
@@ -322,7 +322,7 @@
         <h3>Banks the weed</h3>
         <ul>
           <li>Deposits while nothing is ready, so your bag never fills up mid-round.</li>
-          <li><b>Teach safe or nightstand</b> once and it walks straight there.</li>
+          <li>Finds your safe or Large Nightstand by itself, nothing to teach.</li>
           <li>Reads your safe's value, and stops when the safe and bag are both full instead of wasting harvests.</li>
         </ul>
       </article>
@@ -341,7 +341,7 @@
         <p class="feat-k">Learns</p>
         <h3>Fits your setup</h3>
         <ul>
-          <li>Finds your grow room, tables and safe on the minimap while it farms.</li>
+          <li>Knows the six tables and the storage of every grow room from the first second.</li>
           <li>Measures your mouse sensitivity with the compass, and times its own steps so trips get quicker.</li>
           <li>Uses your keybinds for everything it presses.</li>
         </ul>
@@ -401,7 +401,7 @@
       <dl class="keys">
         <div><dt><kbd>F8</kbd></dt><dd>Stop the bot, from anywhere, even in the game</dd></div>
         <div><dt><kbd>Pause</kbd></dt><dd>Pause and resume (the Pause/Break key)</dd></div>
-        <div><dt><span class="ui">Teach safe or nightstand</span></dt><dd>Base tab: stand at your safe or Large Nightstand once so the bot walks straight there</dd></div>
+        <div><dt><span class="ui">Show it my storage</span></dt><dd>Base tab: only if it can't find your safe or nightstand by itself</dd></div>
         <div><dt><span class="ui">House safes</span></dt><dd>Base tab: use the safes in your house too (needs the house, not the trailer)</dd></div>
         <div><dt><span class="ui">Deposit now</span></dt><dd>Farm tab: walk to the safe and put the weed in right away</dd></div>
       </dl>
@@ -458,7 +458,7 @@
           <li>to GitHub, to check for and download updates of the bot itself (you can turn this off);</li>
           <li>and during setup, to download Python and the packages it needs.</li>
         </ul>
-        <p>What it learns about your base, your settings and its screenshots stay on your PC, and are kept when it updates.</p>
+        <p>What it learns about your base, your settings and its screenshots stay on your PC (unless you press <b>Send report</b>), and are kept when it updates.</p>
         <p class="fine">This website only asks GitHub's public API for the latest version and the download count. No cookies, no trackers, no fonts or scripts from other sites.</p>
       </div>
     </div>
@@ -497,7 +497,7 @@
       </details>
       <details>
         <summary>Does it work in my base?</summary>
-        <p>Yes, if you have grow tables. It learns where your building sits on the minimap, where your tables are and how long they take to regrow from its first harvests, so the first few are a bit slower. Show it your safe or nightstand once with <b>Teach safe or nightstand</b>. A new wipe or a moved base needs nothing: press Start in your grow room.</p>
+        <p>Yes, if you have grow tables. Every grow room is built the same inside, so there's nothing to set up: press Start in yours and the bot knows where the tables and your safe or nightstand are. The same after a new wipe or a move.</p>
       </details>
       <details>
         <summary>Something went wrong. What do I do?</summary>

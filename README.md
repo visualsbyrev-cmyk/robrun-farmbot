@@ -39,13 +39,11 @@ unzip it, and double-click `install.bat`.</sub>
 your harvests and your safe's value. Clicks go straight through it. On the app's **Farm** tab, **Hide**
 turns it off and **Move** lets you drag it anywhere on the game (press **Done** when it's where you want it).
 
-The first few harvests are a bit slower: **it learns your base by itself** (where your tables are and
-how long they take to regrow) and gets faster once it knows.
-
-**Show it your safe or nightstand once:** stop the bot, stand right in front of your storage so its *LARGE SAFE* or *LARGE NIGHTSTAND* prompt
-shows, and press **Base > Teach safe or nightstand** in the app. Then it walks straight there to deposit. (Without
-that it searches for the safe by sight, which doesn't work in every base.) A new wipe or a new base needs nothing:
-press Start in your grow room and the bot sees which way the base faces (they're all built the same inside).
+**Nothing to set up.** Every grow room is built the same inside, so when you press Start in yours the bot sees which way
+the base faces and knows where the six tables and your safe or Large Nightstand stand. A new wipe or a new base needs
+nothing either. It works out your grow time by itself, also when you buy a Fan, Water Pump or UV Lamp, and between
+rounds it waits next to the table that's ready next. If it ever can't find your storage, stop the bot, stand right in
+front of it so its prompt shows, and press **Base > Show it my storage**.
 
 **Safes in your house?** Turn on **Base > House safes**. When the grow room's storage **and** the bag are full,
 the bot takes the weed to your house's safes. Nothing to record or set up: every house is built the same, so it
@@ -113,27 +111,22 @@ machine-learning guess. You can report it as a false positive at
 It watches the game through screenshots and drives it through the bundled **WindowPilot** engine
 (`windowpilot/`, started automatically in the background), using plain image matching (OpenCV), the
 HUD minimap to find its way, and Windows' built-in text recognition to read the safe's value.
-Nothing is sent anywhere: everything runs on your PC.
+Everything runs on your PC. Nothing is sent anywhere unless you press **Send report**.
 
-It saves what it learns about your base in `learned.json`: how your building sits on the minimap
-(a few seconds), where your tables are (after a few harvests) and where your safe is (after its first
-trip there). Until then it finds the safe and far tables by sight, which is slower.
+It saves which way your base faces and where your storage's prompt shows in `learned.json`, and when each table was
+harvested in `schedule.json`. The rest is the same in every base and built in (`basemap.py`).
 
 ## What makes it good
 
-- **Harvests on a timetable.** It remembers every spot it harvested from (minimap position + which way
-  it faced) and learns how long your tables take to regrow (about 31 min with UV lamps). When a table
-  is due it walks straight there, instead of waiting a fixed time and touring the room. Tables get
-  harvested within about a minute of being ready. Duplicate or stale spots are forgotten by themselves.
-  On the author's farm that took it from 7.2 to 13.9 harvests an hour.
 - **Reads every table state right.** Ready vs growing by the green check's colour and, when the check
   is pale under purple grow light, by its shape (ready vs clock icon). A 259-screenshot regression
   set plus a hand-labelled set (12/12 ready icons, 0 false alarms) keep it honest.
 - **Quick.** Camera turns are sent instantly (measured: exact, picture settled on the next frame) and
   screenshots are taken in-process (~120 ms instead of ~180 ms), so a look-around step takes ~0.5 s.
 - **Works at any mouse sensitivity.** It measures yours with the compass when you press Start.
-- **Checks every table, even far ones.** Icons only draw near a table, so it also walks round the
-  table spots it has learned; on a brand-new base it tours by the grow lamps or explores on foot.
+- **Knows the six tables.** They stand in the same places in every grow room. Each has its own timetable; the bot walks
+  round the table rows to the right spot, harvests, and is back when that table is ready again (60 min, down to 30 with
+  all three upgrades: it checks at the times that are possible). Nothing to look for, no touring while plants grow.
 - **Gets unstuck.** If walking doesn't change the view it backs off, sidesteps and turns; it walks
   back into the grow room if it wanders out.
 - **Fast harvests.** It moves on as soon as the table's Harvest option greys out (~7 s).
@@ -218,7 +211,8 @@ and in each only the last ~30 minutes of everyday screenshots. Every harvest, ba
 | `app.py` / `ui/` / `Open App.bat` | The app (same look as Rob Run Overlay): start/pause/stop, settings, live view, safe value |
 | `overlay.py` | The in-game strip (click-through, never takes focus; not in the bot's screenshots) |
 | `ocr.ps1` | Reads the safe's $ value with Windows' built-in OCR |
-| `schedule.py` | The harvest timetable: spots, regrow time, due times, route order (`schedule.json` = your data) |
+| `roomtimes.py` | The timetable of the six tables: harvests, grow time, what's due when (`schedule.json` = your data) |
+| `schedule.py` | The older timetable that learns spots; only used when the bot can't read which way the base faces |
 | `runfiles.py` | Keeps `runs\` small: the newest 3 runs, recent everyday screenshots, every event screenshot |
 | `capture.py` | Fast in-process screenshots of the game window |
 | `tests/`, `sim/`, `tools/` | Tests, grow-room simulator, live experiments and measurements |

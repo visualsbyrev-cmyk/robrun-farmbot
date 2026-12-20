@@ -1,0 +1,292 @@
+"""A whole night in a pretend grow room: six tables that ripen at their own time, tables and walls in the way, a
+Harvest prompt that only shows close by (and not every time), a nightstand you have to look down at. The real farm
+loop (farm.main) runs in it, on a clock that only moves when the bot does something."""
+import argparse
+import asyncio
+import contextlib
+import copy
+import io
+import math
+import os
+import sys
+import tempfile
+import time as real_time
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import basemap  # noqa: E402
+import farm  # noqa: E402
+import hotkey  # noqa: E402
+import learned  # noqa: E402
+import roomtimes  # noqa: E402
+from tests.test_house_trip import WALLS, World  # noqa: E402
+
+MIN = 60.0
+ARGS = dict(goto=None, pick="nearest", max_harvests=500, harvest_wait=12, idle_wait=600, bag_every=10, min_free=3,
+            deposit_only=False, bank_now=False, check_bag=False, door_test=False, storage_now=False, skip_safes=0,
+            fast_harvest=True, tour_every=600, no_idle_bank=False, no_patrol=False, patrol=False, no_direct_capture=True,
+            grow_room_only=True, key_interact="e", key_inventory="tab", key_forward="w", key_back="s", key_left="a",
+            key_right="d", key_transfer="ctrl")
+
+
+class Night(World):
+    """World plus tables, a storage and a clock."""
+
+    def __init__(self, facing, at, grow=60.3 * MIN, tables=(1, 2, 3, 4, 5, 6), storage="large_nightstand", hours=8.0, seed=1,
+                 ready_in=None, reliable=0.75, day=0):
+        super().__init__(facing, at, safes=(), seed=seed)
+        self.t = self.t0 = 1_800_000_000.0 + day * 86400
+        self.until = self.t + hours * 3600
+        self.grow = grow if callable(grow) else lambda i, t: grow
+        self.tables, self.storage, self.reliable = tables, storage, reliable
+        self.ready_at = {i: self.t + (self.rng.uniform(0, 50 * MIN) if ready_in is None else ready_in) for i in tables}
+        self.harvests, self.bagged, self.stored, self.tilted, self.walked = [], 0, 0, 0, 0.0
+        self.free_storage = 10_000
+        self.waits = []
+
+    def reach(self):
+        """(table under the crosshair, is it ready), if one is close enough for its prompt."""
+        best = None
+        for i in self.tables:
+            x, y = basemap.TABLES[i - 1]
+            d = math.dist(self.pos, (x, y))
+            off = abs((math.degrees(math.atan2(x - self.pos[0], y - self.pos[1])) - (self.h - self.d) + 180) % 360 - 180)
+            if d < 2.2 and off < 24 and (best is None or off < best[0]):
+                best = (off, i)
+        return None if best is None else (best[1], self.t >= self.ready_at[best[1]])
+
+    def icons(self):
+        n = 0
+        for i in self.tables:
+            x, y = basemap.TABLES[i - 1]
+            off = abs((math.degrees(math.atan2(x - self.pos[0], y - self.pos[1])) - (self.h - self.d) + 180) % 360 - 180)
+            if self.t >= self.ready_at[i] and off < 40 and math.dist(self.pos, (x, y)) < 4 and self.rng.random() < 0.35:
+                n += 1
+        return n
+
+    def prompt(self):
+        if self.screen or not self.storage:
+            return None, None
+        x, y = basemap.STORAGE
+        d = math.dist(self.pos, (x, y))
+        off = abs((math.degrees(math.atan2(x - self.pos[0], y - self.pos[1])) - (self.h - self.d) + 180) % 360 - 180)
+        low = self.storage == "large_nightstand"
+        if d < 2.6 and off < 20 and (100 <= self.tilted <= 500 if low else abs(self.tilted) < 150):
+            return self.storage, "open"
+        return None, None
+
+
+class NightBot(farm.Bot):
+    w = None
+    PROMPT_SETTLE = 0
+
+    async def see(self, tag=""):
+        w = self.w
+        w.t += 0.12
+        if w.t >= w.until:
+            raise SystemExit("morning")
+        self.n += 1
+        _, _, self.last_heading, self.last_pos = self.reading()
+        self.pos_frame = self.n
+        r = w.reach() if w.screen is None and w.rng.random() < w.reliable else None
+        box = [(0.95, 700, 400, 20, 20)]
+        return "img", {"ready": box * w.icons(), "growing": [], "harvest_menu": box if r and r[1] else [],
+                       "table_menu": box if r and not r[1] else []}
+
+    def reading(self):
+        w, a = self.w, math.radians(self.w.h - self.w.d)
+        p = (w.pos[0] - basemap.BEHIND * math.sin(a) + w.rng.uniform(-.25, .25), w.pos[1] - basemap.BEHIND * math.cos(a) + w.rng.uniform(-.25, .25))
+        return "img", {}, w.h + w.rng.uniform(-2, 2), learned.to_map(p, w.d)
+
+    async def locate(self, tag="_nav"):
+        self.w.t += 0.12
+        return self.reading()
+
+    async def turn(self, counts):
+        self.w.h = (self.w.h + counts / farm.COUNTS_PER_DEG * self.w.rng.uniform(.97, 1.03) + 180) % 360 - 180
+        self.w.t += 0.06
+
+    look = turn
+
+    async def tilt(self, dy, duration=0.0):
+        self.w.tilted += dy
+
+    async def level_camera(self):
+        self.w.tilted = 0
+
+    async def calibrate_sensitivity(self):
+        pass
+
+    async def check_base(self):
+        return "ok"
+
+    async def call(self, name, **a):
+        w = self.w
+        if name == "select_window":
+            return None, "Selected hwnd 12: 'ROB RUN' (ROB RUN.exe)"
+        if name == "hold_key":
+            was = w.pos
+            w.move((0.5 + 2.45 * a["seconds"]) * w.rng.uniform(.85, 1.1), {"w": 0, "s": 180, "a": -90, "d": 90}[a["keys"]])
+            w.walked += math.dist(was, w.pos)
+            w.t += a["seconds"] + 0.1
+        return None, ""
+
+    async def walk(self, secs=farm.WALK_STEP, stuck_check=False):
+        await self.call("hold_key", keys="w", seconds=secs)
+
+    async def _goto_safe(self, max_steps):
+        self.w.t += 60
+        return False  # searching by sight: not simulated either
+
+    async def press_e(self):
+        w = self.w
+        if w.prompt()[0]:
+            w.screen = "storage"
+            return
+        r = w.reach()
+        self.ok = bool(r and r[1])
+        if self.ok:
+            i = r[0]
+            w.harvests.append((w.t, i))
+            w.waits.append(w.t - w.ready_at[i])
+            w.ready_at[i] = w.t + w.grow(i, w.t)
+            w.bagged += 2
+
+    async def harvest_started(self, t0, window=3.0):
+        return self.ok
+
+    async def wait_harvest(self, cap, min_wait=5.0, early_exit=False, t0=None):
+        self.w.t += 7
+        return 7
+
+    async def check_bag(self):
+        self.w.t += 1
+        return {"free": 42 - self.w.bagged, "usable": 42, "weed": [(1, 1)] * self.w.bagged}
+
+    async def deposit(self):
+        w = self.w
+        w.screen, w.t = None, w.t + 5
+        n = min(w.bagged, w.free_storage)
+        w.bagged, w.stored, w.free_storage = w.bagged - n, w.stored + n, w.free_storage - n
+        self.bag_after = {"weed": [(1, 1)] * w.bagged, "free": 42 - w.bagged}
+        self.safe_full = bool(w.bagged)
+        return n
+
+    async def goto(self, kind, max_steps=40, pick="nearest"):
+        self.w.t += 4
+        return False  # walking up to an icon by sight: not simulated, so nothing here depends on it
+
+
+class Null:
+    def __init__(self, v=None):
+        self.v = v
+
+    async def __aenter__(self):
+        return self.v
+
+    async def __aexit__(self, *a):
+        return False
+
+
+class TestNight(unittest.TestCase):
+    def night(self, w, saved=None, keep=None, **args):
+        NightBot.w = w
+        tmp = tempfile.mkdtemp()
+        path = os.path.join(tmp, "schedule.json")
+        if saved:
+            with open(path, "w") as f:
+                f.write(saved)
+        back = copy.deepcopy(learned._D)
+        learned._D.clear()
+        learned._D.update({"base_dir": w.d % 360, "reader": 2, "angle_samples": [w.d % 180] * 20,
+                           "walk_samples": [[t / 10, 0.59 + 0.245 * t] for t in range(1, 15)] * 2, **(keep or {})})
+        clock = mock.Mock(time=lambda: w.t, perf_counter=lambda: w.t, strftime=real_time.strftime, localtime=real_time.localtime)
+        real_sleep = asyncio.sleep
+
+        async def sleep(s=0):
+            w.t += s
+            await real_sleep(0)
+        out = io.StringIO()
+
+        class Session:
+            async def initialize(self):
+                pass
+        try:
+            with mock.patch.multiple(farm, Bot=NightBot, HERE=tmp, SCHED_PATH=path, clean_runs=mock.Mock(), time=clock,
+                                     keep_game_focused=mock.Mock(), ClientSession=lambda a, b: Null(Session()),
+                                     streamable_http_client=lambda *a, **k: Null((None, None))), \
+                    mock.patch.object(farm.httpx2, "AsyncClient", lambda **k: Null()), mock.patch.object(farm.hotkey, "start"), \
+                    mock.patch.object(farm.asyncio, "sleep", sleep), mock.patch.object(learned, "_save", lambda: None), \
+                    mock.patch.object(farm.inventory, "safe_open", lambda img: w.screen is not None), \
+                    mock.patch.object(farm.inventory, "safe_prompt", lambda img: w.prompt()[0] is not None), \
+                    mock.patch.object(farm.prompt, "read", lambda img: w.prompt()), \
+                    mock.patch.object(farm.prompt, "cabinet_right_of_aim", lambda img: False), contextlib.redirect_stdout(out):
+                try:
+                    asyncio.run(farm.main(argparse.Namespace(**{**ARGS, **args})))
+                    self.why = "finished"
+                except BaseException as e:  # SystemExit comes out of the fake session
+                    self.why = str(e)
+            self.left = copy.deepcopy(learned._D)
+            with open(path) as f:
+                self.saved = f.read()
+        finally:
+            learned._D.clear()
+            learned._D.update(back)
+            self.said = out.getvalue()
+        return w
+
+    def rate(self, w, grow, tables=6, skip=1.2):
+        """Harvests after the first round, as a share of what the tables could give."""
+        t = [h for h, _ in w.harvests if h - w.t0 > skip * 3600]
+        return len(t) / ((w.until - w.t0 - skip * 3600) / grow * tables)
+
+    def test_a_new_player_without_upgrades(self):
+        for seed, d in enumerate((0, 100, 250)):
+            w = self.night(Night(d, (17.6, 15.4), seed=seed))
+            self.assertEqual(self.why, "morning", self.said[-3000:])
+            self.assertEqual({i for _, i in w.harvests}, set(range(1, 7)))
+            self.assertGreater(self.rate(w, 60.3 * MIN), 0.9, (seed, len(w.harvests)))
+            self.assertGreaterEqual(w.stored + w.bagged, 2 * len(w.harvests))
+            self.assertGreater(w.stored, 0)  # found the nightstand by itself
+            self.assertIsNotNone(self.left.get("nightstand_pose"))
+
+    def test_all_upgrades(self):
+        w = self.night(Night(56, (14, 18.4), grow=30.2 * MIN, storage="large_safe", seed=4))
+        self.assertGreater(self.rate(w, 30.2 * MIN), 0.9, self.said[-3000:])
+        self.assertGreater(w.stored, 0)
+
+    def test_tables_with_different_upgrades(self):
+        grow = {1: 60.3, 2: 44.6, 3: 30.2, 4: 53.1, 5: 60.3, 6: 37.4}
+        w = self.night(Night(200, (19, 12.4), grow=lambda i, t: grow[i] * MIN, seed=5, hours=10))
+        could = sum((10 - 1.2) * 60 / g for g in grow.values())
+        got = len([1 for h, _ in w.harvests if h - w.t0 > 1.2 * 3600])
+        self.assertGreater(got / could, 0.85, (got, could))
+
+    def test_upgrades_bought_between_two_nights(self):
+        self.night(Night(10, (17.6, 15.4), seed=6, hours=5))
+        w = self.night(Night(10, (17.6, 15.4), grow=30.2 * MIN, seed=7, hours=5, ready_in=0, day=1), saved=self.saved)
+        self.assertGreater(self.rate(w, 30.2 * MIN, skip=1.1), 0.9, self.said[-2500:])
+
+    def test_stands_still_between_rounds(self):
+        w = self.night(Night(56, (17.6, 15.4), seed=8, ready_in=0))
+        rounds = len(w.harvests) / 6
+        self.assertLess(w.walked / rounds, 110)  # px per round, the storage and back included
+        self.assertNotIn("visiting every table", self.said)
+        looks = self.said.count("going there") / len(w.harvests)
+        self.assertLess(looks, 2.2, "looks at a table per harvest")
+
+    def test_only_two_tables(self):
+        w = self.night(Night(300, (17.6, 15.4), tables=(3, 4), seed=9))
+        self.assertEqual({i for _, i in w.harvests}, {3, 4})
+        self.assertGreater(self.rate(w, 60.3 * MIN, tables=2), 0.85)
+        self.assertIn("no table there", self.said)
+
+    def test_no_storage_yet_farms_on_until_the_bag_is_full(self):
+        w = self.night(Night(56, (17.6, 15.4), storage=None, seed=10, hours=3))
+        self.assertGreaterEqual(len(w.harvests), 10)
+        self.assertEqual(w.stored, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

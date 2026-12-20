@@ -233,6 +233,8 @@ FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest f
     (r">>> harvest (\d+)/(\d+)", lambda m: f"Harvested a table  ({m[1]} so far)", "good"),
     (r"deposited \((\d+) clicks\)", lambda m: "Deposited the weed into the safe", "good"),
     (r"weed stacks still in bag: ([1-9]\d*)", lambda m: f"{m[1]} stacks didn't fit in the safe", "warn"),
+    (r"nothing ready: waiting .* \(ready in ([\d.]+) min\)", lambda m: f"Waiting, the next table is ready in {float(m[1]):.0f} min", "idle"),
+    (r"storage: found the (.+) by itself", lambda m: f"Found your {m[1]}", "good"),
     (r"nothing ready anywhere, waiting ([\d.]+)s", lambda m: f"Nothing ready, waiting {float(m[1]) / 60:.0f} min", "idle"),
     (r"walking to a ready table", lambda m: "Walking to a ready table", "info"),
     (r"no ready icon in range: visiting every table", lambda m: "Visiting every table to check them", "info"),
@@ -371,6 +373,10 @@ def count_tables(harvest_times, grow_s):
 
 def table_count():
     try:
+        import roomtimes
+        rt = roomtimes.saved_by_room(os.path.join(HERE, "schedule.json"))
+        if rt:
+            return sum(1 for t in rt.tables.values() if t.harvests)
         import schedule
         sc = schedule.Schedule.load(os.path.join(HERE, "schedule.json"), prior_grow_s=35 * 60)
         return count_tables([t for tb in sc.tables.values() for t in tb.harvests], sc.grow_time())
@@ -381,13 +387,23 @@ def table_count():
 def schedule_info():
     """What the bot's timetable knows (schedule.json): spots, grow time, when the next one is due."""
     try:
+        import roomtimes
         import schedule
+        now = time.time()
+        rt = roomtimes.saved_by_room(os.path.join(HERE, "schedule.json"))
+        if rt:
+            mine = [i for i, t in rt.tables.items() if t.harvests]
+            if not mine:
+                return None
+            nxt = min(rt.due_time(i) for i in mine) - now
+            return {"grow_min": round(rt.grow_time() / 60), "next_s": int(max(0, nxt)),
+                    "due_now": sum(1 for i in mine if rt.due_time(i) <= now)}
         sc = schedule.Schedule.load(os.path.join(HERE, "schedule.json"), prior_grow_s=35 * 60)  # as the bot
         if not sc.tables:
             return None
         now = time.time()
         nxt = sc.seconds_until_next(now)
-        return {"spots": len(sc.tables), "grow_min": round(sc.grow_time() / 60),
+        return {"grow_min": round(sc.grow_time() / 60),
                 "next_s": None if nxt is None else int(nxt),
                 "due_now": len(sc.due_tables(now, slack_s=0))}
     except Exception:

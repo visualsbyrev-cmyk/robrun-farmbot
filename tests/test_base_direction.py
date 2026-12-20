@@ -67,7 +67,7 @@ class Base(unittest.TestCase):
 class TestDirection(Base):
     def test_any_direction_from_anywhere_in_the_grow_room(self):
         for d in range(0, 360, 15):
-            for at in (learned.ROOM, learned.SAFE[:2], (14, 12), (21, 22), (25.1, 13.6)):  # last: on the stairs
+            for at in (learned.ROOM, learned.basemap.STORAGE_STANDS[0], (14, 12), (21, 22), (25.1, 13.6)):  # last: on the stairs
                 self.load({})
                 what, text = learned.check_base(reads(d, at))
                 self.assertEqual(what, "ok", text)
@@ -171,13 +171,13 @@ class TestSavedMap(Base):
         self.assertEqual(learned.harvested(), 27)
         self.assertEqual(learned.check_base(reads(120, at=(-11.8, 6.9)))[0], "new")  # but not at another one
 
-    def test_where_the_safe_stands_before_its_taught(self):
-        self.assertIsNone(learned.usual_safe())
+    def test_where_the_storage_stands_before_its_taught(self):
+        self.assertEqual(learned.storage_spots(), [])
         learned.check_base(reads(300))
-        e, n, f = learned.usual_safe()
-        self.near((e, n), learned.SAFE[:2], 300, 1)
-        self.assertLess(learned._apart(f, learned.SAFE[2] + 300), 2)
-        self.assertIsNone(learned.safe())  # still "not taught" for the app
+        for stand, at in learned.storage_spots():
+            self.near(at, learned.basemap.STORAGE, 300, 1)
+            self.assertLess(math.dist(stand, at), 2.3)
+        self.assertIsNone(learned.safe())  # still "not found yet" for the app
 
     def test_old_harvest_times_go(self):
         s = schedule.Schedule(prior_grow_s=1800, flip_radius=0.0)

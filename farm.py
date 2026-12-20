@@ -23,6 +23,8 @@ import learned
 import minimap
 import prompt
 import runfiles
+import basemap
+import roomtimes
 import schedule
 from farm_bot import TOKEN, WP_URL, compass_heading, decode, detect, find_lamps, fmt, harvest_bar, HARVEST_BAR_MIN
 
@@ -1002,6 +1004,63 @@ class Bot:
             p = p2 or nxt
         return False
 
+    async def visit_room_table(self, i, pose=None, other=False) -> str:
+        """Go to table i (1-6) of the grow room and look at it. Like visit_table, but the places are known: stand in
+        the walkway next to it and face its middle. `pose` (x, y, facing in the building): where its prompt worked last
+        time. `other`: it couldn't be seen last time, come from the other walkway. self.at_table: we got there."""
+        import math
+        d = learned.base_dir()
+        table = learned.to_map(basemap.TABLES[i - 1], d)
+        _, _, h, p = await self.locate()
+        self.at_table = False
+        if p is None:
+            return "unknown"
+        here = learned.to_building(learned.body(p, h), d)
+        if pose and not other:
+            if math.dist(here, pose[:2]) > 0.8:
+                await self.walk_in_room(learned.to_map(pose[:2], d), tol=0.7, max_steps=20)
+        elif other or not 0.9 <= math.dist(here, basemap.TABLES[i - 1]) <= 1.9:
+            stand = (max if other else min)(basemap.stands(i - 1), key=lambda q: basemap.way_length(here, q))
+            await self.walk_in_room(learned.to_map(stand, d), tol=0.7, max_steps=20)
+        grey = icon = False
+        for step in range(3):
+            _, _, h, p = await self.locate()
+            if p is None:
+                return "unknown"
+            me = learned.body(p, h)
+            self.at_table = math.dist(me, table) < 2.6
+            facing = math.degrees(math.atan2(table[0] - me[0], table[1] - me[1]))
+            if pose and not other and step == 0 and math.dist(learned.to_building(me, d), pose[:2]) < 1.1:
+                facing = pose[2] + d
+            await self.face(facing)
+            for turn in (0, -18, 36, -54, 72):  # straight at it, then 18 and 36 degrees to either side
+                if turn:
+                    await self.turn(int(turn * COUNTS_PER_DEG))
+                _, d_ = await self.see("_visit")
+                if d_["harvest_menu"]:
+                    return "menu"
+                grey = grey or bool(d_["table_menu"])
+                icon = icon or bool(d_["ready"])
+            if icon:
+                return "icon"
+            if grey:  # its prompt is up and Harvest is greyed: still growing
+                return "not_ready"
+            await self.face(facing)
+            await self.walk(0.2)  # the prompt only shows close by
+        return "unknown"
+
+    async def wait_at(self, i):
+        """Wait next to the table that's ready next, instead of wandering about."""
+        import math
+        d = learned.base_dir()
+        _, _, h, p = await self.locate()
+        if p is None:
+            return
+        here = learned.to_building(learned.body(p, h), d)
+        if math.dist(here, basemap.TABLES[i - 1]) > 2.2:
+            stand = min(basemap.stands(i - 1), key=lambda q: basemap.way_length(here, q))
+            await self.walk_in_room(learned.to_map(stand, d), tol=0.9, max_steps=20)
+
     async def visit_table(self, sched, tid) -> str:
         """Walk to a scheduled harvest spot (minimap) and face its table the way we did when we harvested it.
           'menu'      this table's Harvest is active in front of us (harvest it as this spot)
@@ -1028,7 +1087,7 @@ class Bot:
         # all the way round before giving up - if it's ready, its icon shows from close by.
         return "icon" if await self.scan_around() else "unknown"
 
-    async def watch(self, seconds, sched=None) -> bool:
+    async def watch(self, seconds, sched=None, icons=True) -> bool:
         """Wait up to `seconds` without input, taking a screenshot every ~10 s. True as soon as something
         ready shows up; False when the time is up or a scheduled table falls due."""
         t_end = time.time() + seconds
@@ -1037,7 +1096,7 @@ class Bot:
             if time.time() >= t_end:
                 break
             _, d = await self.see("_watch")
-            if d["ready"] or d["harvest_menu"]:
+            if (d["ready"] and icons) or d["harvest_menu"]:
                 return True
             if sched is not None and sched.due_tables(time.time(), slack_s=30):
                 return False
@@ -1129,13 +1188,50 @@ class Bot:
                     return await self.open_safe_here()
         return False
 
+    async def find_storage(self) -> bool:
+        """Open the grow room's safe or nightstand without having been shown it: it stands in the same corner of every
+        base. Looks at it from two sides, level and then lower (a nightstand is short). Once found it's remembered."""
+        import math
+        for stand, at in learned.storage_spots():
+            await self.walk_in_room(stand, tol=0.7, max_steps=20)
+            for dy in (0, 220, 180):
+                if dy:
+                    self.nightstand_tilted = True
+                    await self.tilt(dy)
+                for step in range(2):
+                    _, _, h, p = await self.locate()
+                    if p is None:
+                        break
+                    me = learned.body(p, h)
+                    facing = math.degrees(math.atan2(at[0] - me[0], at[1] - me[1]))
+                    for off in (0, 14, -14, 28, -28):
+                        img, _, h, p = await self.face(facing + off)
+                        for _ in range(2):  # the prompt can take a frame to show
+                            if inventory.safe_open(img):
+                                return True
+                            kind, btn = prompt.read(img)
+                            if kind in prompt.SAFES and btn == "open" and p is not None and h is not None:
+                                print(f"  storage: found the {kind.replace('_', ' ')} by itself")
+                                learned.teach_storage(p, h, kind)
+                                return await self.open_safe_here()
+                            await asyncio.sleep(self.PROMPT_SETTLE)
+                            img, _ = await self.see("_nav")
+                    if math.dist(me, at) < 1.6:
+                        break
+                    await self.face(facing)
+                    await self.walk(0.2)
+            await self.level_camera()
+            self.nightstand_tilted = False
+        print("  storage: no safe or nightstand in its usual corner")
+        return False
+
     async def goto_safe_map(self) -> bool:
         """Walk to the safe using the minimap: via the doorway point, then the safe spot, then face west
         until the storage prompt shows. Points measured from successful trips (minimap px)."""
         sf = learned.safe()
-        if sf is None and learned.usual_safe() is not None:
-            print("  nav: safe not taught yet, trying where it stands in every grow room")
-            sf = learned.usual_safe()
+        if sf is None and learned.storage_spots():
+            print("  nav: looking for the safe or nightstand where every grow room has it")
+            return await self.find_storage()
         if sf is None:
             print("  nav: safe spot not learned yet, searching for it by sight")
             return False
@@ -1192,8 +1288,13 @@ class Bot:
         and the blueprint poster on the walls, so tilt up while searching (restored afterwards)."""
         if await self.goto_safe_map():
             return True  # safe screen is open
+        if learned.safe() is not None and learned.storage_spots() and await self.find_storage():
+            return True  # not at the remembered spot any more, or we stood badly: from its usual places
+        if self.no_rush:
+            return False
         if learned.nightstand():
-            raise SystemExit("Couldn't confirm Large Nightstand / Open near the saved spot. Stand in front of it and teach it again.")
+            raise SystemExit("Couldn't open your Large Nightstand. Check that nothing stands in front of it. If it isn't in "
+                             "its usual corner, stand in front of it and press Teach on the Base tab.")
         print("  nav: map route didn't reach the safe, falling back to searching")
         await self.tilt(-SAFE_TILT)
         self.safe_tilted = True
@@ -1341,6 +1442,7 @@ class Bot:
         return False
 
     grow_room_only = False
+    no_rush = False  # a deposit in downtime: if the storage can't be opened now, farm on and try again later
 
     def storage_route(self):
         return [] if self.grow_room_only else learned.storage_route()
@@ -1844,19 +1946,23 @@ async def main(a):
                     bot.storage_full = set(safes[:a.skip_safes])  # test the farther safes
                     print("storage trip:", await bot.storage_trip())
                     return
+                room = learned.base_dir() is not None  # we know the room: its six tables, no spots to learn
                 # flip_radius=0: here a misread heading also mirrors the position far away, so "same spot,
                 # opposite facing" is the table across the aisle, not a misread
-                sched = schedule.Schedule.load(SCHED_PATH, prior_grow_s=35 * 60, retry_max_s=240, flip_radius=0.0)
-                gone = sched.drop_outside(learned.in_grow_room)
-                if gone:
-                    print(f"  schedule: {gone} spots aren't in this grow room: removed")
-                    sched.save(SCHED_PATH)
-                print(f"  schedule: {len(sched.tables)} known harvest spots, grow time ~{sched.grow_time() / 60:.0f} min")
+                if room:
+                    sched = roomtimes.RoomTimes.load(SCHED_PATH, learned.in_building)
+                    known = sum(1 for t in sched.tables.values() if t.harvests)
+                    print(f"  tables: 6 places, harvested at {known} of them before, grow time ~{sched.grow_time() / 60:.0f} min")
+                else:
+                    sched = schedule.Schedule.load(SCHED_PATH, prior_grow_s=35 * 60, retry_max_s=240, flip_radius=0.0)
+                    print(f"  schedule: {len(sched.tables)} known harvest spots, grow time ~{sched.grow_time() / 60:.0f} min")
                 harvests = 0
                 no_start = 0  # presses in a row that didn't start a harvest (wrong interact key?)
                 since_check, last_free = 0, None  # bag reading state
                 carrying = True  # may have weed in the bag (unknown at start)
                 goto_fails = 0
+                no_storage = 0.0  # don't look for the storage in downtime before this time
+                no_icons = 0.0    # don't react to ready icons while waiting before this time
                 last_tour = 0.0  # discovery rounds at most every --tour-every s
                 last_scan = 0.0  # last full look-around
                 target = None    # schedule spot we walked to (passed to register_harvest)
@@ -1883,12 +1989,18 @@ async def main(a):
                         no_start = 0
                         harvests += 1
                         carrying = True
-                        tid = sched.register_harvest(pos, hd, now, table_id=target) if pos is not None else None
+                        if room:
+                            at = learned.in_building(pos, hd)
+                            tid = target if at is None else sched.which(*at, now, hint=target)
+                            if tid:
+                                sched.harvested(tid, now, *(at or ()))
+                        else:
+                            tid = sched.register_harvest(pos, hd, now, table_id=target) if pos is not None else None
                         target = None
                         last_scan = 0.0  # neighbouring tables are often ready too: always look around after
                         sched.save(SCHED_PATH)
                         print(f"  >>> harvest {harvests}/{a.max_harvests}"
-                              + (f" (spot {tid}; due again in ~{sched.grow_time(tid) / 60:.0f} min)" if tid else ""))
+                              + (f" ({'table' if room else 'spot'} {tid}; due again in ~{sched.grow_time(tid) / 60:.0f} min)" if tid else ""))
                         await bot.wait_harvest(a.harvest_wait, early_exit=a.fast_harvest, t0=t_press)
                         since_check += 1
                         # Bag check every --bag-every harvests, or earlier if the bag could be close to full
@@ -1909,6 +2021,65 @@ async def main(a):
                                 carrying = False
                         else:
                             print(f"  bag check skipped ({since_check}/{a.bag_every}, at least {worst_free} slots free)")
+                        continue
+                    if room:
+                        due = sched.due_tables(now)
+                        if due:
+                            p, h = bot.last_pos, bot.last_heading
+                            here = learned.in_building(p, h)
+                            tid = due[0] if here is None else min(due, key=lambda i: min(basemap.way_length(here[0], q) for q in basemap.stands(i - 1)))
+                            late = now - sched.due_time(tid)
+                            print(f"  table {tid} is due{f' ({late:.0f} s ago)' if 5 < late < 86400 else ''}: going there")
+                            tb = sched.tables[tid]
+                            # where it worked last time; then the nearest place for it; then from the other side
+                            res = await bot.visit_room_table(tid, pose=None if tb.blind else tb.pose, other=tb.blind % 3 == 2)
+                            if res == "unknown" and tb.blind >= 2 and await bot.scan_around():
+                                res = "icon"  # look all the way round for any ready table instead
+                            target = tid if res == "menu" else None
+                            if res == "icon":  # ready, but its prompt doesn't show from here: walk up to the icon
+                                res = "menu" if await bot.goto("ready", max_steps=14) else "unknown"
+                            if res != "menu":
+                                if res == "not_ready":
+                                    sched.mark_not_ready(tid, time.time())
+                                else:
+                                    sched.postpone(tid, time.time(), arrived=bot.at_table)
+                                what = ("still growing" if res == "not_ready" else "no table there" if sched.tables[tid].missing
+                                        else "couldn't see it")
+                                print(f"  table {tid}: {what}, next look in ~{max(0, sched.due_time(tid) - time.time()) / 60:.0f} min")
+                                sched.save(SCHED_PATH)
+                                if not bot.in_room(bot.last_pos):
+                                    await bot.return_home()
+                            continue
+                        target = None
+                        wait = sched.seconds_until_next(now)
+                        # nothing to harvest for a while: empty the bag, then stand still until the next table is ready
+                        if carrying and not a.no_idle_bank and not bot.safe_full and wait > 100 and now >= no_storage:
+                            bag = await bot.check_bag()
+                            print(f"  downtime bag: {bag}")
+                            if bag and bag["weed"]:
+                                print("  downtime: depositing into the safe")
+                                bot.no_rush = True  # there's still room in the bag: no long search, no giving up
+                                banked = await bot.bank()
+                                bot.no_rush = False
+                                if banked:
+                                    carrying, last_free, since_check = False, None, 0
+                                else:
+                                    print("  couldn't reach the safe during downtime; will retry later")
+                                    no_storage = time.time() + 20 * 60
+                                continue
+                            elif bag:
+                                carrying = False
+                        nxt = sched.next_table()
+                        await bot.wait_at(nxt)
+                        wait = sched.seconds_until_next(time.time())
+                        if wait > 3:
+                            print(f"  nothing ready: waiting {min(a.idle_wait, wait) / 60:.1f} min next to table {nxt} (ready in {wait / 60:.1f} min)")
+                            now = time.time()
+                            if await bot.watch(min(a.idle_wait, wait), sched, icons=now >= no_icons):
+                                at = learned.in_building(bot.last_pos, bot.last_heading)
+                                early = at and sched.saw_icon(*at, time.time())
+                                print(f"  something looks ready early: {f'table {early}' if early else 'but no table is there'}")
+                                no_icons = time.time() + 240  # if it was a false alarm, don't run after it again
                         continue
                     if d["ready"]:
                         print("  walking to a ready table")

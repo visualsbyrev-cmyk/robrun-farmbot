@@ -42,6 +42,10 @@ WelcomeLabel2=This sets up Rob Run Farm Bot, which farms your ROB RUN grow room 
 [Tasks]
 Name: "desktopicon"; Description: "Put a shortcut on the desktop"; GroupDescription: "Shortcuts:"
 
+[InstallDelete]
+; files an older version had and this one doesn't
+Type: files; Name: "{app}\tests\test_route_recorder.py"
+
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 

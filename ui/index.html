@@ -302,19 +302,13 @@ ol.steps b{font-weight:700}
   <section data-pane="base" class="page" hidden>
     <div class="plate">
       <span class="sect">Your base</span>
-      <p class="sub" style="margin-top:4px">The bot learns your base by itself while it farms: how your building sits on the minimap, where your tables are, and where your safe is.</p>
+      <p class="sub" style="margin-top:4px">Nothing to set up. Every grow room is built the same, so the bot knows where your tables and your safe or nightstand are as soon as you press Start in there.</p>
       <div class="facts">
         <div class="tile" id="fT"><span class="cap">Tables</span><b>0</b></div>
-        <div class="tile" id="fS"><span class="cap">Safe</span><b>–</b></div>
+        <div class="tile" id="fS"><span class="cap">Storage</span><b>–</b></div>
         <div class="tile" id="fM"><span class="cap">Map</span><b>–</b></div>
-        <div class="tile" id="fP"><span class="cap">Timed spots</span><b>0</b></div>
         <div class="tile" id="fG"><span class="cap">Grow time</span><b>–</b></div>
       </div>
-    </div>
-    <div class="plate">
-      <span class="sect">Your safe or nightstand</span>
-      <p class="sub" style="margin:4px 0 12px">Show the bot your safe or nightstand once and it walks straight there to deposit. Stop the bot, stand right in front of your storage so its <b>LARGE SAFE</b> or <b>LARGE NIGHTSTAND</b> prompt shows, then press Teach.</p>
-      <div class="btnrow"><button type="button" class="lime" id="bTeach">Teach safe or nightstand</button><span class="sub" id="teachNote"></span></div>
     </div>
     <div class="plate">
       <div class="lrow"><span class="sect">House safes</span><span class="chip dim" id="hChip">Off</span></div>
@@ -326,9 +320,13 @@ ol.steps b{font-weight:700}
       </div>
     </div>
     <div class="plate">
-      <span class="sect">Walking to the wrong places?</span>
-      <p class="sub" style="margin:4px 0 12px">A new wipe needs nothing: press Start in your grow room and the bot sees it's a new base. If it still walks to the wrong places, forget the base and press Start again.</p>
-      <button type="button" class="warn" id="bForget">Forget my base</button>
+      <span class="sect">Something not right?</span>
+      <p class="sub" style="margin:4px 0 12px"><b>It can't find your safe or nightstand:</b> stop the bot, stand right in front of it so its prompt shows, and press Show it. <b>It walks to the wrong places:</b> forget the base, stand in your grow room and press Start.</p>
+      <div class="btnrow">
+        <button type="button" id="bTeach">Show it my storage</button>
+        <button type="button" class="warn" id="bForget">Forget my base</button>
+        <span class="sub" id="teachNote"></span>
+      </div>
     </div>
   </section>
 </main>
@@ -550,7 +548,6 @@ function render(s) {
   $("fS").querySelector("b").textContent = L.safe ? "Found" : "Not yet"; $("fS").classList.toggle("yes", L.safe);
   $("fM").querySelector("b").textContent = L.map ? "Learned" : "Not yet"; $("fM").classList.toggle("yes", L.map);
   $("fG").querySelector("b").textContent = s.schedule ? `${s.schedule.grow_min} min` : "–";
-  $("fP").querySelector("b").textContent = s.schedule ? s.schedule.spots : 0;
   const on = !!s.settings.house_safes;
   $("hChip").textContent = on ? "On" : "Off"; $("hChip").className = "chip " + (on ? "gr" : "dim");
   $("bHouse").textContent = on ? "Turn off" : "Turn on"; $("bHouse").className = on ? "" : "lime";

@@ -97,7 +97,6 @@ ROOM = (17.6, 16.9)         # middle of the grow room
 ROOM_BOX = (13.5, 22.0, 11.5, 23.0)
 SPOTS = [(16.2, 18.6), (17.5, 15.5), (19.7, 15.4), (18.6, 18.4), (17.5, 12.5), (18.1, 21.7), (15.1, 12.8),
          (21.0, 16.7), (15.0, 21.0)]
-SAFE = (11.2, 19.3, 174.0)  # in front of the grow room's large safe, and which way to face (from base_dir)
 
 
 def _turned(p, deg):
@@ -249,13 +248,25 @@ def _remember(angle, d, reads):
     _save()
 
 
-def usual_safe():
-    """(east, north, facing) where the grow room's large safe stands in every base, or None."""
+def storage_spots():
+    """[(map position to stand, map position of the storage)]: where every grow room has its safe or nightstand, from
+    two sides. Empty when we don't know which way the base faces."""
     d = base_dir()
     if d is None:
-        return None
-    e, n = to_map(SAFE[:2], d)
-    return e, n, ((SAFE[2] + d + 180) % 360) - 180
+        return []
+    return [(to_map(q, d), to_map(basemap.STORAGE, d)) for q in basemap.STORAGE_STANDS]
+
+
+def in_building(p, heading):
+    """A map reading as (building position, facing), or None when we don't know which way the base faces."""
+    d = base_dir()
+    return None if d is None or p is None or heading is None else (to_building(p, d), (heading - d) % 360)
+
+
+def body(p, heading):
+    """Where the player really stands on the map: the reading is a little behind them (basemap.BEHIND)."""
+    a = math.radians(heading)
+    return p[0] + basemap.BEHIND * math.sin(a), p[1] + basemap.BEHIND * math.cos(a)
 
 
 # ---------------------------------------------------------------- tables / room

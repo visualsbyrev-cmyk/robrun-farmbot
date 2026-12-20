@@ -5,6 +5,8 @@ side level and the grow room at the top right. learned.py turns them into map po
 way this player's base faces. Measured on a recorded walk and on 13,000 screenshots of two bases that face 56 and
 360 degrees (2026-12-16..19): laid over each other, the paths between the tables and the stairs match.
 
+  TABLES, stands()  the six grow tables, and where to stand for each
+  STORAGE           where the grow room's safe or nightstand stands
   room_path(a, b)   the way between two spots in the grow room, round the tables and the stair wall
   HOUSE             from the grow room to the house's safes: points to walk, doors, places where a safe can stand
 """
@@ -17,6 +19,49 @@ WALLS = [((14.9, 20.1), (19.3, 20.1)), ((14.7, 17.1), (19.4, 17.1)), ((14.9, 14.
 # Corners to turn at: both ends of each table row, and the foot of the stairs.
 CORNERS = [(13.9, 20.1), (20.3, 20.1), (13.8, 17.1), (20.4, 17.1), (13.9, 14.1), (20.7, 14.1), (22.4, 18.0), (23.2, 16.6)]
 STAIRS = (23.5, 13.4)      # half way up, in front of the door
+
+
+# The six grow tables, three rows of two: the point every harvest looked at (161 harvests on two bases, told apart by
+# their time: a table ripens one grow time after its last harvest).
+TABLES = [(16.3, 19.5), (19.2, 20.0), (16.9, 16.8), (19.0, 16.7), (16.5, 13.6), (19.4, 14.0)]
+# The walkways between the rows, top to bottom. A table is reached from the one above or below it.
+WALKWAYS = (21.6, 18.3, 15.3, 12.3)
+# The safe or nightstand: three bases' taught spots look at the same point in the corner. Stand here to open it.
+STORAGE = (11.5, 16.7)
+STORAGE_STANDS = [(13.0, 17.3), (11.4, 18.8)]
+# The minimap reading is this far behind the player, whichever way they look (527 turns on the spot: the reading
+# walks in a circle of this size). Matters close to a table: two readings of one spot can be 1.4 px apart.
+BEHIND = 0.7
+
+
+def body(p, facing):
+    """Where the player really stands, from a reading at `p` while looking toward `facing` (both the same frame)."""
+    a = math.radians(facing)
+    return p[0] + BEHIND * math.sin(a), p[1] + BEHIND * math.cos(a)
+
+
+def stands(i):
+    """Where to stand for table i (0-5): in the walkway above it and in the one below."""
+    x, y = TABLES[i]
+    row = i // 2
+    x += 0.4 if i % 2 == 0 else -0.4  # toward the middle: shorter ways, and clear of the side walls
+    return [(x, min(WALKWAYS[row], y + 1.7)), (x, max(WALKWAYS[row + 1], y - 1.7))]
+
+
+def looked_at(p, facing):
+    """Tables in the order of how well they fit a harvest from `p` (a reading) looking toward `facing`:
+    [(how badly it fits, table)]."""
+    x, y = body(p, facing)
+    out = []
+    for i, (tx, ty) in enumerate(TABLES):
+        off = abs((math.degrees(math.atan2(tx - x, ty - y)) - facing + 180) % 360 - 180)
+        out.append((min(off, 90) + 25 * max(0.0, math.hypot(tx - x, ty - y) - 2.0), i))
+    return sorted(out)
+
+
+def way_length(a, b):
+    way = [a, *room_path(a, b)]
+    return sum(math.dist(p, q) for p, q in zip(way, way[1:]))
 
 
 def _cross(a, b, c, d):
