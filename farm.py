@@ -1072,7 +1072,7 @@ class Bot:
         if at is None:
             return None
         (far, i), (second, _) = basemap.looked_at(*at)[:2]
-        return i + 1 if far < 1.1 and second - far > 0.12 else None
+        return i + 1 if far < 1.1 and second - far > 0.3 else None
 
     async def stand_by(self, i, stand, here):
         """Go and stand right next to table i (at `stand`, in the building), closer to it than to any other."""
@@ -1086,7 +1086,7 @@ class Bot:
                 return
             me = learned.body(p, h)
             (far, k), (second, _) = basemap.nearest(learned.to_building(me, d))[:2]
-            if k == i - 1 and far < 0.7 and second - far > 0.25:
+            if k == i - 1 and far < 0.7 and second - far > 0.45:
                 return
             await self.nudge(learned.to_map(stand, d), me, h)
 
@@ -1177,7 +1177,7 @@ class Bot:
             return
         here = learned.to_building(learned.body(p, h), d)
         (far, k), (second, _) = basemap.nearest(here)[:2]
-        if k != i - 1 or far > 0.7 or second - far < 0.25:
+        if k != i - 1 or far > 0.7 or second - far < 0.45:
             await self.stand_by(i, min(basemap.stands(i - 1), key=lambda q: basemap.way_length(here, q)), here)
             _, _, h, p = await self.locate()
             if p is None:
@@ -2178,8 +2178,8 @@ async def main(a):
                         await bot.wait_harvest(a.harvest_wait, early_exit=a.fast_harvest, t0=t_press)
                         since_check += 1
                         # Bag check every --bag-every harvests, or earlier if the bag could be close to full
-                        # (assumes the worst seen so far: 2 stacks per harvest).
-                        worst_free = None if last_free is None else last_free - 2 * since_check
+                        # (assumes the worst seen so far: 3 stacks per harvest).
+                        worst_free = None if last_free is None else last_free - 3 * since_check
                         # main safe full: the next safe is in the house, so wait for a FULL bag
                         need = STORAGE_MIN_FREE if bot.main_full_since and bot.storage_route() else a.min_free
                         if since_check >= a.bag_every or worst_free is None or worst_free < need:

@@ -30,19 +30,24 @@ ARGS = dict(goto=None, pick="nearest", max_harvests=500, harvest_wait=12, idle_w
             key_right="d", key_transfer="ctrl")
 
 
+SAFE_AT = tuple(s["name"] for s in basemap.HOUSE if "safe" in s)
+
+
 class Night(World):
     """World plus tables, a storage and a clock."""
 
     def __init__(self, facing, at, grow=60.3 * MIN, tables=(1, 2, 3, 4, 5, 6), storage="large_nightstand", hours=8.0, seed=1,
-                 ready_in=None, reliable=0.75, day=0):
-        super().__init__(facing, at, safes=(), seed=seed)
+                 ready_in=None, reliable=0.75, day=0, house=(), room_for=10_000):
+        super().__init__(facing, at, safes=house, seed=seed, noise=0.2, low=house)
+        self.safes = {k: 40 for k in house}
         self.t = self.t0 = 1_800_000_000.0 + day * 86400
         self.until = self.t + hours * 3600
         self.grow = grow if callable(grow) else lambda i, t: grow
         self.tables, self.storage, self.reliable = tables, storage, reliable
         self.ready_at = {i: self.t + (self.rng.uniform(0, 50 * MIN) if ready_in is None else ready_in) for i in tables}
         self.harvests, self.bagged, self.stored, self.tilted, self.walked = [], 0, 0, 0, 0.0
-        self.free_storage = 10_000
+        self.free_storage = room_for
+        self.trips = []
         self.waits = []
         self.bars = True  # the bar on a table's own screen can be read
 
@@ -71,7 +76,13 @@ class Night(World):
         low = self.storage == "large_nightstand"
         if d < 2.6 and off < 20 and (100 <= self.tilted <= 500 if low else abs(self.tilted) < 150):
             return self.storage, "open"
-        return None, None
+        return super().prompt()  # the house's doors and nightstands
+
+    def press(self):
+        was = len(self.log)
+        super().press()
+        for x in self.log[was:]:
+            self.trips.append((self.t, x, self.bagged, self.free_storage))
 
 
 class NightBot(farm.Bot):
@@ -96,7 +107,7 @@ class NightBot(farm.Bot):
         p = (w.pos[0] - basemap.BEHIND * math.sin(a) + w.rng.uniform(-.25, .25), w.pos[1] - basemap.BEHIND * math.cos(a) + w.rng.uniform(-.25, .25))
         return "img", {}, w.h + w.rng.uniform(-2, 2), learned.to_map(p, w.d)
 
-    async def locate(self, tag="_nav"):
+    async def read_position(self, tag="_nav"):
         self.w.t += 0.12
         return self.reading()
 
@@ -105,6 +116,10 @@ class NightBot(farm.Bot):
         self.w.t += 0.06
 
     look = turn
+
+    async def face_heading(self, deg, tries=8):
+        self.w.h = deg
+        return True
 
     async def tilt(self, dy, duration=0.0):
         self.w.tilted += dy
@@ -127,6 +142,8 @@ class NightBot(farm.Bot):
             w.move((0.5 + 2.45 * a["seconds"]) * w.rng.uniform(.85, 1.1), {"w": 0, "s": 180, "a": -90, "d": 90}[a["keys"]])
             w.walked += math.dist(was, w.pos)
             w.t += a["seconds"] + 0.1
+        elif name == "press_key" and a["keys"] == "interact":
+            w.press()
         return None, ""
 
     async def walk(self, secs=farm.WALK_STEP, stuck_check=False):
@@ -177,9 +194,14 @@ class NightBot(farm.Bot):
 
     async def deposit(self):
         w = self.w
-        w.screen, w.t = None, w.t + 5
-        n = min(w.bagged, w.free_storage)
-        w.bagged, w.stored, w.free_storage = w.bagged - n, w.stored + n, w.free_storage - n
+        k, w.screen, w.t = w.screen, None, w.t + 5
+        if k in w.safes:
+            n = min(w.bagged, w.safes[k])
+            w.safes[k] -= n
+        else:
+            n = min(w.bagged, w.free_storage)
+            w.free_storage -= n
+        w.bagged, w.stored = w.bagged - n, w.stored + n
         self.bag_after = {"weed": [(1, 1)] * w.bagged, "free": 42 - w.bagged}
         self.safe_full = bool(w.bagged)
         return n
@@ -235,6 +257,7 @@ class TestNight(unittest.TestCase):
                     mock.patch.object(farm.inventory, "safe_open", lambda img: w.screen is not None), \
                     mock.patch.object(farm.inventory, "safe_prompt", lambda img: w.prompt()[0] is not None), \
                     mock.patch.object(farm.prompt, "read", lambda img: w.prompt()), \
+                    mock.patch.object(farm.inventory, "safe_kind", lambda img: "large_nightstand"), \
                     mock.patch.object(farm.prompt, "cabinet_right_of_aim", lambda img: False), contextlib.redirect_stdout(out):
                 try:
                     asyncio.run(farm.main(argparse.Namespace(**{**ARGS, **args})))
@@ -295,6 +318,28 @@ class TestNight(unittest.TestCase):
         self.assertEqual({i for _, i in w.harvests}, {3, 4})
         self.assertGreater(self.rate(w, 60.3 * MIN, tables=2), 0.85)
         self.assertIn("no table there", self.said)
+
+    def test_to_the_house_only_with_the_nightstand_and_the_bag_full(self):
+        """The player's rule (2026-12-20, said twice). 42 slots in the bag, 2 stacks a harvest."""
+        for seed in range(4):
+            w = self.night(Night(70 * seed, (17.6, 15.4), grow=30.2 * MIN, seed=seed, hours=14, house=SAFE_AT, room_for=60), grow_room_only=False)
+            self.assertEqual(self.why, "morning", self.said[-3000:])
+            left = [x for x in w.trips if x[1] == "open grow room door"][::2]  # out and back
+            self.assertGreaterEqual(len(left), 4)
+            for t, _, bag, free in left:
+                self.assertEqual(free, 0, "the grow room's nightstand still had room")
+                self.assertGreaterEqual(bag, 40, "the bag wasn't full")
+            self.assertEqual(w.left_open, [], "walked away from an open door")
+            self.assertFalse(any(w.open.values()))
+            self.assertGreater(self.rate(w, 30.2 * MIN), 0.88, self.said[-2000:])
+            self.assertGreater(sum(40 - v for v in w.safes.values()), 150)
+
+    def test_house_full_too(self):
+        w = self.night(Night(20, (17.6, 15.4), grow=30.2 * MIN, seed=3, hours=14, house=("living room 1", "garage 1"), room_for=30), grow_room_only=False)
+        self.assertIn("safe", self.why)  # stops and says why
+        self.assertNotEqual(self.why, "morning")
+        self.assertEqual(sum(w.safes.values()), 0)
+        self.assertFalse(any(w.open.values()))
 
     def test_no_storage_yet_farms_on_until_the_bag_is_full(self):
         w = self.night(Night(56, (17.6, 15.4), storage=None, seed=10, hours=3))
