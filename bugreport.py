@@ -1,10 +1,10 @@
-"""One zip with what's needed to find out why the bot misbehaved: the app's "Make a bug report" button.
+"""One zip with what's needed to find out why the bot misbehaved: the app's "Send report" button.
 
 What goes in: the bot's logs, the settings, what it learned about the base, and screenshots of the game from
 the last minutes. Small enough to drop into a Discord message (under 10 MB). The PC's user name, computer name
 and the access tokens are taken out of every text file. The screenshots are the game as it looked: player name,
-chat and base are in them, which the app says before making it. Nothing is sent anywhere: the zip lands on the
-Desktop and the player decides who gets it.
+chat and base are in them, which the app says before making it. It goes to the developer's private report box
+when the player presses Send, never by itself; only if that fails does the zip land on the Desktop.
 """
 import glob
 import json
@@ -22,6 +22,44 @@ TEXT_LIMIT = 400_000  # of each log, from its end
 SHARP = 8             # newest screenshots kept exactly as they were
 EVERY = 15.0          # s between the older ones
 BACK = 12 * 60.0      # s: how far back the screenshots go
+
+
+# Where reports go. It hands out an address that takes one zip for ten minutes: the app has no key to the box, and
+# nobody can read or list reports with what's in here.
+REPORT_BOX = "https://robrun-reports.vercel.app/api/report"
+
+
+class NotSent(Exception):
+    """The report box said no, with a reason worth showing."""
+
+
+def send(path, version, box=REPORT_BOX):
+    """Upload the zip. Returns the report's number; raises if it didn't arrive."""
+    import urllib.error
+    import urllib.request as ur
+    agent = {"User-Agent": f"RobRunFarmBot/{version}"}
+    with open(path, "rb") as f:
+        data = f.read()
+    ask = ur.Request(box, json.dumps({"size": len(data), "version": version}).encode(), {**agent, "Content-Type": "application/json"})
+    try:
+        with ur.urlopen(ask, timeout=25) as r:
+            to = json.loads(r.read(20_000))
+    except urllib.error.HTTPError as e:
+        try:
+            why = json.loads(e.read(5_000)).get("error")
+        except (ValueError, AttributeError):
+            why = None
+        raise NotSent(str(why or f"the report box answered {e.code}")[:120])
+    url = str(to["url"])
+    if not url.startswith("https://"):
+        raise NotSent("the report box gave a strange address")
+    put = ur.Request(url, data, {**agent, **{str(k): str(v) for k, v in to.get("headers", {}).items()}}, method="PUT")
+    try:
+        with ur.urlopen(put, timeout=180) as r:
+            r.read()
+    except urllib.error.HTTPError as e:
+        raise NotSent(f"the upload was refused ({e.code})")
+    return str(to.get("id", "?"))[:20]
 
 
 def redactor(secrets=()):

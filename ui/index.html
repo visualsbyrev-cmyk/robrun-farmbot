@@ -112,6 +112,9 @@ section[hidden]{display:none!important}
 .err{display:none;border-left:2px solid var(--red);background:rgba(255,107,107,.08);border-radius:0 10px 10px 0;padding:8px 10px;color:#ffb0b0;font-size:12.5px}
 .err.show{display:block}
 .err button{margin-top:8px;min-height:26px;font-size:12px}
+.fld{display:block;margin-top:10px;font-size:12px;color:var(--dim,#a9a5b5)}
+.fld textarea,.fld input{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:#f2f0f7;font:13px/1.4 inherit;font-family:inherit;resize:none;outline:none;user-select:text}
+.fld textarea:focus,.fld input:focus{border-color:var(--lime,#ffc42e)}
 .status .btnrow button{flex:1 1 auto}
 
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -229,7 +232,7 @@ ol.steps b{font-weight:700}
         <div class="tbig" id="state">Stopped</div>
         <div class="hbar" id="bar"><i></i></div>
         <div><div class="doing" id="doing">Ready when you are.</div><p class="sub" id="lastH">&nbsp;</p></div>
-        <div class="err" id="err"><div id="errText"></div><button type="button" id="errReport">Make a bug report</button></div>
+        <div class="err" id="err"><div id="errText"></div><button type="button" id="errReport">Send report</button></div>
         <div class="btnrow">
           <button type="button" class="lime" id="bStart">Start farming</button>
           <button type="button" id="bPause" disabled>Pause</button>
@@ -268,7 +271,7 @@ ol.steps b{font-weight:700}
 
     <div class="col">
       <div class="plate actP">
-        <div class="lrow"><span class="sect">Activity</span><span class="btnrow" style="margin:0"><button type="button" id="bReport">Bug report</button><button type="button" id="bLog">Full log</button></span></div>
+        <div class="lrow"><span class="sect">Activity</span><span class="btnrow" style="margin:0"><button type="button" id="bReport">Send report</button><button type="button" id="bLog">Full log</button></span></div>
         <ul class="feed" id="feed"><li class="none">Nothing yet.</li></ul>
       </div>
       <p class="fine">Unofficial fan tool, not made by Kefir. Use at your own risk.</p>
@@ -314,23 +317,13 @@ ol.steps b{font-weight:700}
       <div class="btnrow"><button type="button" class="lime" id="bTeach">Teach safe or nightstand</button><span class="sub" id="teachNote"></span></div>
     </div>
     <div class="plate">
-      <span class="sect">Your other safes</span>
-      <p class="sub" style="margin:4px 0 0">With <b>Use house or trailer storage</b> enabled in Settings, when the grow room safe or nightstand fills, the bot can carry the weed to other safes in your house. It only goes with a <b>full bag</b>, and it <b>closes every door behind it</b> and checks on screen that it's shut. Show it the way once:</p>
-      <ol class="steps">
-        <li><span>Bot stopped, <b>stand in your grow room</b>, press Record.</span></li>
-        <li><span><b>Walk to your safes</b> like normal: open a door, walk through, close it behind you. Open each safe you want it to use, then close it.</span></li>
-        <li><span>At the last safe press <kbd>F8</kbd> (or Stop here). Doors only: it can't see if a gate is shut.</span></li>
-      </ol>
-      <div class="facts" style="grid-template-columns:repeat(2,1fr)">
-        <div class="tile" id="fRD"><span class="cap">Doors</span><b>0</b></div>
-        <div class="tile" id="fRS"><span class="cap">Safes</span><b>0</b></div>
-      </div>
-      <div class="btnrow" style="margin-top:10px">
-        <button type="button" class="lime" id="bRec">Record the way</button>
+      <div class="lrow"><span class="sect">House safes</span><span class="chip dim" id="hChip">Off</span></div>
+      <p class="sub" style="margin:4px 0 12px">When your grow room storage <b>and</b> your bag are full, the bot takes the weed to the safes in your house. It already knows the way, closes every door behind it and checks that it's shut. <b>Needs the house</b>, it doesn't work with the trailer yet.</p>
+      <div class="btnrow">
+        <button type="button" class="lime" id="bHouse">Turn on</button>
         <button type="button" id="bTry">Try it</button>
-        <button type="button" class="warn" id="bRouteForget">Forget the way</button>
+        <span class="sub" id="houseNote"></span>
       </div>
-      <p class="sub" id="recNote" style="margin:8px 0 0"></p>
     </div>
     <div class="plate">
       <span class="sect">Walking to the wrong places?</span>
@@ -345,7 +338,7 @@ ol.steps b{font-weight:700}
   <div class="btnrow" style="justify-content:flex-end"><button type="button" id="mNo">Cancel</button><button type="button" class="warn" id="mYes">Confirm</button></div>
 </div></div>
 <div class="back" id="logBack"><div class="panel" style="max-width:none;width:min(1000px,94vw);height:84vh;display:flex;flex-direction:column;gap:10px">
-  <div class="lrow"><span class="sect">Full log</span><span class="btnrow" style="margin:0"><button type="button" id="logReport">Make a bug report</button><button type="button" id="logClose">Close</button></span></div>
+  <div class="lrow"><span class="sect">Full log</span><span class="btnrow" style="margin:0"><button type="button" id="logReport">Send report</button><button type="button" id="logClose">Close</button></span></div>
   <pre id="logText" style="flex:1;min-height:0;overflow:auto;margin:0;padding:10px;border-radius:10px;background:rgba(0,0,0,.35);border:1px solid var(--line);font:11.5px/1.45 Consolas,monospace;color:#d9d6e2;user-select:text;white-space:pre-wrap"></pre>
 </div></div>
 <div class="back" id="updBack"><div class="panel" style="max-width:520px">
@@ -398,7 +391,7 @@ const NUMS = [
 ];
 const BOOLS = [
   { k: "fast_harvest", l: "Fast harvest", h: "Move on the moment a harvest finishes" },
-  { k: "use_other_storage", l: "Use house or trailer storage", h: "Off stops farming when the grow room safe or nightstand fills. Your route stays saved." },
+  { k: "house_safes", l: "House safes", h: "Take the weed to your house's safes when the grow room storage and the bag are full. Off: the bot stops then." },
   { k: "idle_bank", l: "Deposit while waiting", h: "Empty the bag into the safe in downtime" },
   { k: "visit_tables", l: "Visit every table", h: "Walk round when no ready plant is in view" },
   { k: "overlay", l: "In-game overlay", h: "A small strip over the game showing what the bot is doing. Clicks go through it." },
@@ -481,9 +474,11 @@ async function saveSettings() {
 }
 
 function toast(msg, bad) { const t = $("toast"); t.textContent = msg; t.className = "toast show" + (bad ? " bad" : ""); clearTimeout(t._h); t._h = setTimeout(() => t.className = "toast", 2400); }
-function ask(title, html, yes) {
+function ask(title, html, yes, ready) {
   return new Promise(res => {
     $("mTitle").textContent = title; $("mText").innerHTML = html; $("mYes").textContent = yes; $("back").classList.add("show");
+    $("mYes").className = ready ? "lime" : "warn";  // a form to fill in isn't a warning
+    if (ready) ready($);
     const done = v => { $("back").classList.remove("show"); document.removeEventListener("keydown", k); res(v); };
     const k = e => { if (e.key === "Escape") done(false); };
     $("mYes").onclick = () => done(true); $("mNo").onclick = () => done(false); document.addEventListener("keydown", k);
@@ -556,15 +551,11 @@ function render(s) {
   $("fM").querySelector("b").textContent = L.map ? "Learned" : "Not yet"; $("fM").classList.toggle("yes", L.map);
   $("fG").querySelector("b").textContent = s.schedule ? `${s.schedule.grow_min} min` : "–";
   $("fP").querySelector("b").textContent = s.schedule ? s.schedule.spots : 0;
-  const R = L.route || { doors: 0, safes: 0 }, rec = s.recorder || { state: "idle" };
-  $("fRD").querySelector("b").textContent = R.doors; $("fRS").querySelector("b").textContent = R.safes;
-  $("fRS").classList.toggle("yes", R.safes > 0);
-  $("bRec").textContent = rec.state === "recording" ? "Stop here" : rec.state === "learning" ? "Learning…" : R.safes ? "Record it again" : "Record the way";
-  $("bRec").disabled = rec.state === "learning" || (running && rec.state === "idle");
-  $("bTry").disabled = running || rec.state !== "idle" || !R.safes || s.settings.use_other_storage === false;
-  $("bRouteForget").disabled = running || rec.state !== "idle" || !R.safes;
-  $("recNote").textContent = rec.state === "recording" ? `${rec.msg} (${fmtTime(rec.secs)})` : rec.msg || "";
-  $("recNote").style.color = rec.ok === false ? "var(--red)" : "";
+  const on = !!s.settings.house_safes;
+  $("hChip").textContent = on ? "On" : "Off"; $("hChip").className = "chip " + (on ? "gr" : "dim");
+  $("bHouse").textContent = on ? "Turn off" : "Turn on"; $("bHouse").className = on ? "" : "lime";
+  $("bTry").disabled = running || !on;
+  $("houseNote").textContent = !on ? "" : L.house == null ? "Finds your safes on the first trip." : L.house ? `${L.house} safe${L.house === 1 ? "" : "s"} found so far.` : "Found no safe in your house.";
 
   if (!saved) { saved = s.settings; buildSettings(saved); }
   last.settings = s.settings;
@@ -580,7 +571,7 @@ function render(s) {
 }
 
 async function poll() {
-  try { const s = await api("/api/status"); last.state = s.state; last.recorder = s.recorder && s.recorder.state; render(s); }
+  try { const s = await api("/api/status"); last.state = s.state; render(s); }
   catch (e) { $("doing").textContent = "Lost contact with the app. Close it and open it again."; }
   setTimeout(poll, 1500);
 }
@@ -651,17 +642,14 @@ $("bTeach").onclick = async () => {
   $("teachNote").textContent = "Looking…";
   const r = await api("/api/teach_safe", {}); $("teachNote").textContent = r.msg; toast(r.ok ? "Safe saved" : r.msg, !r.ok);
 };
-$("bRec").onclick = async () => {
-  if (last.recorder === "recording") { await api("/api/route_stop", {}); toast("Stopping the recording"); return; }
-  go("/api/route_record", "Recording: walk to your safes");
+$("bHouse").onclick = async () => {
+  const on = !(last.settings && last.settings.house_safes);
+  const r = await api("/api/settings", { house_safes: on });
+  saved = r.settings; buildSettings(saved); markDirty(); toast(on ? "House safes on" : "House safes off"); poll();
 };
 $("bTry").onclick = async () => {
-  if (!await ask("Try a trip now?", "The bot walks from your grow room to your other safes with the weed in your bag, puts it in, and comes back, closing every door behind it. <b>Hands off</b> until it's back. <kbd>F8</kbd> stops it (it closes an open door first).", "Go")) return;
-  go("/api/route_try", "Going to your other safes");
-};
-$("bRouteForget").onclick = async () => {
-  if (!await ask("Forget the way?", "The bot stops using your other safes until you record the way again. Your grow room and safe stay learned.", "Forget it")) return;
-  const r = await api("/api/route_forget", {}); toast(r.ok ? "Way forgotten" : r.msg, !r.ok);
+  if (!await ask("Try a trip now?", "Stand in your grow room with some weed in your bag. The bot walks to your house, puts the weed in the first safe with room, and comes back, closing every door behind it. <b>Hands off</b> until it's back. <kbd>F8</kbd> stops it (it closes an open door first).", "Go")) return;
+  go("/api/route_try", "Going to your house safes");
 };
 $("bForget").onclick = async () => {
   if (!await ask("Forget your base?", "The bot forgets your <b>tables and their timing</b>, your <b>safe</b> and the <b>way to your other safes</b>, and learns them again at your new base. Your settings stay.", "Forget it")) return;
@@ -673,10 +661,20 @@ $("bLog").onclick = async () => {
   $("logBack").classList.add("show"); $("logText").scrollTop = $("logText").scrollHeight;
 };
 $("logClose").onclick = () => $("logBack").classList.remove("show");
+let sending = false;
 async function report() {
+  if (sending) return;
   $("logBack").classList.remove("show");
-  if (!await ask("Make a bug report?", "Puts the bot's logs, your settings, what it learned about your base and screenshots from the last minutes into one zip on your Desktop, small enough for Discord. <b>The screenshots show your game</b>: your name, the chat and your base. Nothing is sent, you choose who gets it.", "Make it")) return;
-  toast("Making the report…"); const r = await api("/api/bug_report", {}); toast(r.msg, !r.ok);
+  const me = localStorage.getItem("from") || "";
+  if (!await ask("Send a report?", `Sends the bot's logs, your settings, what it learned about your base and screenshots from the last minutes to the bot's developer. <b>The screenshots show your game</b>: your name, the chat and your base. Only the developer can open it.
+    <label class="fld">What went wrong?<textarea id="rNote" maxlength="1000" rows="3" placeholder="It got stuck at the door…"></textarea></label>
+    <label class="fld">Your Discord name (optional)<input id="rFrom" maxlength="60" autocomplete="off"></label>`, "Send", m => { m("rFrom").value = me; m("rNote").focus(); })) return;
+  const note = $("rNote").value.trim(), from = $("rFrom").value.trim();
+  localStorage.setItem("from", from);
+  sending = true; toast("Sending the report…");
+  try { const r = await api("/api/bug_report", { note, from }); toast(r.msg, !r.ok); }
+  catch { toast("Couldn't send the report", true); }
+  sending = false;
 }
 $("bReport").onclick = report; $("errReport").onclick = report; $("logReport").onclick = report;
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("logBack").classList.remove("show"); });

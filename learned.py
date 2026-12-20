@@ -12,12 +12,16 @@ instead of sending it to the wrong place. In a building of another size it still
   tables        minimap spots (east, north) where harvests happened
   safe          minimap spot + heading where the LARGE SAFE prompt showed
   safe_route    points walked through just before reaching the safe
+  house_slots   at which places in the house a safe really stands (basemap.SLOTS)
 """
 import json
 import math
 import os
 import shutil
 import statistics as st
+import time
+
+import basemap
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PATH = os.path.join(HERE, "learned.json")
@@ -188,7 +192,7 @@ def check_base(reads):
     old_d, old_angle = base_dir(), angle_sum() if len(_D.get("angle_samples", [])) >= 5 else None
     if old_d is not None:
         old_angle = old_d % 180
-    had = any(_D.get(k) for k in ("tables", "safe_samples", "storage_route"))
+    had = any(_D.get(k) for k in ("tables", "safe_samples"))
     if old_angle is not None and _apart(old_angle, angle, 180) > 6:  # readings of one base agree within 2
         _backup()
         walk = _D.get("walk_samples")  # how fast the character walks is the same everywhere
@@ -215,12 +219,7 @@ def check_base(reads):
             keep = [v for v in _D[key] if fits(v)]
             n += len(_D[key]) - len(keep)
             _D[key] = keep
-    route = storage_route()
-    first = next((s for s in route if "walk" in s or "door" in s), None)
-    if first is not None and not _grow_side(first["walk"] if "walk" in first else first["door"]["a"][:2], d):
-        n += 1
-        _D.pop("storage_route", None)
-        _D.pop("prompt_spots", None)
+    _D.pop("storage_route", None)  # up to 1.7.5 the player had to record the way to the house's safes
     if n:
         _backup(before)
     _remember(angle, d, reads)
@@ -369,18 +368,70 @@ def safe_route():
     return [tuple(p) for p in reversed(r[-1])] if r else []
 
 
-# ---------------------------------------------------------------- storage safes (behind doors)
-def set_storage_route(steps):
-    """The way from the grow room to the extra safes, learned from a walk the player recorded
-    (tools/learn_walk.py): [{"walk": [e, n]}, {"door": {"a": [e, n, facing], "b": [...]}},
-    {"safe": {"kind", "pos", "facing"}}, ...]. Door "a" = where to stand to open it on the way out,
-    "b" = where to stand on the other side to close it again."""
-    _D["storage_route"] = steps
-    _save()
+# ---------------------------------------------------------------- the way to the house's safes (behind doors)
+def room_path(p, target):
+    """Map points to walk through from p to target in the grow room, round the tables and the stair wall
+    (target last). Just [target] when we don't know which way the base faces, or one of them isn't in there."""
+    d = base_dir()
+    if d is None or p is None or not (in_grow_room(p, 6.0) and in_grow_room(target, 6.0)):
+        return [tuple(target[:2])]
+    way = basemap.room_path(to_building(p, d), to_building(target[:2], d))
+    return [to_map(q, d) for q in way[:-1]] + [tuple(target[:2])]
 
 
 def storage_route():
-    return _D.get("storage_route") or []
+    """The way from the grow room to the house's safes in map positions (basemap.HOUSE turned the way this base
+    faces): [{"walk": [e, n]}, {"door": {"a": [e, n, facing], "b": [...]}, "key"}, {"safe": {"kind", "pos",
+    "facing"}, "key"}, ...]. Door "a" = where to stand to open it on the way out, "b" = where to stand on the
+    other side to close it again. Nobody has to show it any more: it's the same in every house."""
+    d = base_dir()
+    if d is None:
+        return []
+    out = []
+    for s in basemap.HOUSE:
+        if "walk" in s:
+            out.append({"walk": list(to_map(s["walk"], d))})
+        elif "door" in s:
+            out.append({"door": {k: [*to_map(v[:2], d), _heading(v[2] + d)] for k, v in s["door"].items()}, "key": s["name"]})
+        else:
+            x, y, f = s["safe"]
+            out.append({"safe": {"kind": "storage", "pos": list(to_map((x, y), d)), "facing": _heading(f + d)}, "key": s["name"]})
+    return out
+
+
+def _heading(h):
+    return (h + 180) % 360 - 180
+
+
+SLOT_RECHECK = 24 * 3600  # s: a place where no safe stood is looked at again after a day (they can be bought)
+
+
+def house_slot(name, there):
+    """Remember whether a safe stands at this place of the house."""
+    _D.setdefault("house_slots", {})[name] = [bool(there), round(time.time())]
+    _save()
+
+
+def slot_empty(name):
+    """We looked there lately and no safe stood there."""
+    s = _D.get("house_slots", {}).get(name)
+    return bool(s) and not s[0] and time.time() - s[1] < SLOT_RECHECK
+
+
+def slot_known(name):
+    """A safe has been seen there before."""
+    return bool(_D.get("house_slots", {}).get(name, [False])[0])
+
+
+def house_safes():
+    """How many safes the bot found in the house, or None if it hasn't looked yet."""
+    s = _D.get("house_slots")
+    return sum(1 for v in s.values() if v[0]) if s else None
+
+
+def forget_slots():
+    if _D.pop("house_slots", None) is not None:
+        _save()
 
 
 # ---------------------------------------------------------------- learned from the bot's own moves

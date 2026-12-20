@@ -1,10 +1,14 @@
 """The bug report zip: what goes in, what must never go in, and that it fits in a Discord message."""
+import io
 import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.request
 import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 import cv2
@@ -65,17 +69,96 @@ class TestBugReport(unittest.TestCase):
         p = bugreport.make(self.dir, {}, out_dir=self.dir)
         self.assertIn("report.json", zipfile.ZipFile(p).namelist())
 
-    def test_the_button(self):
-        self.make(5)
+    def box(self, answer=None, refuse_upload=False):
+        """A report box on this PC: hands out an address, takes the upload."""
+        got = {"uploads": []}
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def body(self):
+                return self.rfile.read(int(self.headers["Content-Length"]))
+
+            def reply(self, code, obj):
+                b = json.dumps(obj).encode()
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            def do_POST(self):
+                got["ask"] = json.loads(self.body())
+                self.reply(*(answer or (200, {"id": "ab12", "method": "PUT", "url": "https://box.test/up", "headers": {"content-type": "application/zip"}})))
+
+            def do_PUT(self):
+                got["uploads"].append((self.headers["Content-Type"], self.body()))
+                self.reply(403 if refuse_upload else 200, {})
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        here = f"http://127.0.0.1:{srv.server_address[1]}/"
+        real = urllib.request.urlopen
+
+        def local(req, timeout=None):  # the https address it hands out leads back here
+            if req.full_url.startswith("https://box.test/"):
+                req = urllib.request.Request(here, req.data, dict(req.headers), method=req.get_method())
+            return real(req, timeout=timeout)
+        p = mock.patch("urllib.request.urlopen", local)
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(bugreport.send, "__defaults__", (here,))
+        p.start()
+        self.addCleanup(p.stop)
+        return got
+
+    def press(self, **kw):
         with mock.patch.object(bugreport, "desktop", return_value=self.dir), mock.patch.object(bugreport, "show") as show:
-            ok, msg = app.bug_report()
+            ok, msg = app.bug_report(**kw)
+        return ok, msg, show
+
+    def test_send_report(self):
+        got = self.box()
+        self.make(5)
+        before = set(os.listdir(self.dir))
+        user = os.path.basename(os.path.expanduser("~"))
+        ok, msg, show = self.press(note=f"stuck at the door, I am {user}", who="Somebody")
         self.assertTrue(ok, msg)
-        path = show.call_args[0][0]
-        self.assertIn(os.path.basename(path), msg)
-        info = json.loads(zipfile.ZipFile(path).read("report.json"))
-        self.assertEqual((info["version"], info["state"]), (app.UPDATE["current"], "stopped"))
-        self.assertNotIn(app.TOKEN, "".join(zipfile.ZipFile(path).read(n).decode("utf-8")
-                                            for n in zipfile.ZipFile(path).namelist() if not n.endswith(".jpg")))
+        self.assertIn("ab12", msg)
+        show.assert_not_called()
+        self.assertEqual(set(os.listdir(self.dir)), before)  # nothing left lying around
+        kind, data = got["uploads"][0]
+        self.assertEqual((kind, len(data)), ("application/zip", got["ask"]["size"]))
+        z = zipfile.ZipFile(io.BytesIO(data))
+        info = json.loads(z.read("report.json"))
+        self.assertEqual((info["version"], info["state"], info["from"]), (app.UPDATE["current"], "stopped", "Somebody"))
+        self.assertIn("stuck at the door", info["note"])
+        text = "".join(z.read(n).decode("utf-8") for n in z.namelist() if not n.endswith(".jpg"))
+        self.assertNotIn(app.TOKEN, text)
+        self.assertNotIn(user.lower(), text.lower())
+
+    def test_if_it_cant_be_sent_its_on_the_desktop(self):
+        for answer, refuse, why in (((429, {"error": "Too many reports right now, try again later."}), False, "Too many reports"),
+                                    ((500, "oops"), False, "answered 500"), (None, True, "refused (403)"),
+                                    ((200, {"url": "http://nowhere/", "id": "x"}), False, "strange address"), ((200, {}), False, "no connection")):
+            self.box(answer, refuse)
+            self.make(3)
+            ok, msg, show = self.press()
+            self.assertFalse(ok)
+            self.assertIn(why, msg)
+            path = show.call_args[0][0]
+            self.assertIn(os.path.basename(path), msg)
+            self.assertIn("report.json", zipfile.ZipFile(path).namelist())
+            os.remove(path)
+
+    def test_no_internet(self):
+        self.make(3)
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("offline")):
+            ok, msg, show = self.press()
+        self.assertFalse(ok)
+        self.assertIn("no connection", msg)
+        self.assertTrue(os.path.exists(show.call_args[0][0]))
 
     def test_the_last_logs_survive_a_new_start(self):
         for i in range(7):

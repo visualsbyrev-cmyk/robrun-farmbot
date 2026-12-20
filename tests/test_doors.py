@@ -90,7 +90,7 @@ class FakeBot(farm.Bot):
     async def walk(self, secs=0.45, stuck_check=False):
         pass
 
-    async def walk_to(self, target, tol=1.2, max_steps=30, to_safe=False, fine=False):
+    async def walk_to(self, target, tol=1.2, max_steps=30, to_safe=False, fine=False, line=None):
         self.walked_to.append(tuple(target))
         self.events.append(f"walk {target[0]:.0f},{target[1]:.0f}")
         ok = self.walk_ok(target) if callable(self.walk_ok) else self.walk_ok
@@ -214,8 +214,8 @@ class TestCrossDoor(NoLearning):
     async def _cross_short(self, bot):
         orig = bot.ensure_shut
 
-        async def quick(facings, minutes=3.0, key=None):
-            return await orig(facings, minutes=0.01, key=key)
+        async def quick(facings, minutes=3.0, key=None, spot=None):
+            return await orig(facings, minutes=0.01, key=key, spot=spot)
 
         bot.ensure_shut = quick
         await bot.cross_door(DOOR)
@@ -405,7 +405,7 @@ class TestFullBagRule(NoLearning):
             b.grow_room_only = True
             self.assertEqual(b.storage_route(), [])
             for _ in range(2):
-                with self.assertRaisesRegex(SystemExit, "Grow room storage is full"):
+                with self.assertRaisesRegex(SystemExit, "grow room storage is full"):
                     run(b.bank())
             self.assertEqual((b.main_visits, b.trips), (1, 0))
             b.grow_room_only = False

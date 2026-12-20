@@ -104,7 +104,9 @@ class TestSavedMap(Base):
             self.load(data)
             self.assertEqual(learned.check_base(reads(d))[0], "ok")
             for k in data:
-                self.assertEqual(learned._D[k], data[k], k)
+                if k != "storage_route":  # recorded up to 1.7.5, built in since
+                    self.assertEqual(learned._D[k], data[k], k)
+            self.assertNotIn("storage_route", learned._D)
             self.assertEqual(learned._D["reader"], learned.READER)
             self.assertEqual(learned.harvested(), 27)
             self.assertFalse(os.path.exists(learned.PATH + ".bak"))
@@ -114,7 +116,8 @@ class TestSavedMap(Base):
             self.load(a_map(old))
             self.assertEqual(learned.check_base(reads(new))[0], "new", (old, new))
             self.assertIsNone(learned.safe())
-            self.assertEqual((learned.storage_route(), learned.harvested()), ([], 0))
+            self.assertEqual(learned.harvested(), 0)
+            self.assertNotIn("storage_route", learned._D)
             self.near(learned.home(), learned.ROOM, new)
             self.assertEqual(len(learned._D["walk_samples"]), 20)  # the walking speed isn't about the base
             with open(learned.PATH + ".bak") as f:
@@ -128,7 +131,7 @@ class TestSavedMap(Base):
         self.assertIs(learned.in_grow_room(learned.home()), None)
         self.assertEqual(learned.check_base(reads(177))[0], "cleaned")
         self.near(learned.home(), learned.ROOM, 177)
-        self.assertEqual((learned.harvested(), learned.safe(), learned.storage_route()), (0, None, []))
+        self.assertEqual((learned.harvested(), learned.safe()), (0, None))
         with open(learned.PATH + ".bak") as f:
             self.assertEqual(json.load(f), data)
 
@@ -139,7 +142,7 @@ class TestSavedMap(Base):
         data["tables"] = good + [[x + 5, y - 8] for x, y in data["tables"][10:] * 2]
         self.load(data)
         self.assertEqual(learned.check_base(reads(355))[0], "cleaned")
-        self.assertEqual((learned.harvested(), learned.safe(), learned.storage_route()), (0, None, []))
+        self.assertEqual((learned.harvested(), learned.safe()), (0, None))
         self.near(learned.home(), learned.ROOM, 355)
         self.assertEqual(len(learned._D["walk_samples"]), 20)
         # spots measured from now on are trusted as long as they're in the room
@@ -159,7 +162,6 @@ class TestSavedMap(Base):
         self.load(data)
         self.assertEqual(learned.check_base(reads(56))[0], "cleaned")
         self.assertEqual(learned.harvested(), 27)
-        self.assertEqual(learned.storage_route(), data["storage_route"])
 
     def test_started_away_from_the_grow_room_at_a_known_base(self):
         self.load(a_map(236))

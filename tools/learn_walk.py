@@ -1,9 +1,10 @@
-"""Turn a recorded walk (tools/record_walk.py) into a storage route the bot can follow: the way from the grow
+"""For developers: turn a recorded walk (tools/record_walk.py) into a route for basemap.py: the way from the grow
 room to the extra safes, every door on it (where to stand to open it, and where to stand on the other side
-to close it again), and every safe (where to stand and which way to face).
+to close it again), and every safe (where to stand and which way to face). Players never need this: every house is
+built the same, so the way in basemap.HOUSE works for all of them.
 
   .venv\\Scripts\\python.exe tools\\learn_walk.py runs\\walk-<time>            # print it
-  .venv\\Scripts\\python.exe tools\\learn_walk.py runs\\walk-<time> --save     # store in learned.json
+  ... --building                                                                     # as lines for basemap.py
   ... --picture out.png                                                              # draw it
 
 Positions: the minimap gives the heading only up to 180 deg without the compass N, and the two choices put
@@ -214,7 +215,8 @@ def picture(route, out):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("walk_dir")
-    ap.add_argument("--save", action="store_true", help="store the route in learned.json")
+    ap.add_argument("--building", action="store_true", help="in building coordinates, for basemap.py (the bot has to "
+                    "have been started at this base before, so it knows which way it faces)")
     ap.add_argument("--picture")
     a = ap.parse_args()
     route = learn(a.walk_dir)
@@ -225,9 +227,19 @@ def main():
         print("  ", s)
     if a.picture:
         picture(route, a.picture)
-    if a.save:
-        learned.set_storage_route(route["steps"])
-        print("saved to learned.json")
+    if a.building:
+        d = learned.base_dir()
+        if d is None:
+            raise SystemExit("start the bot once in the grow room first: it doesn't know which way this base faces")
+        at = lambda v: tuple(round(q, 1) for q in learned.to_building(v[:2], d))  # noqa: E731
+        turn = lambda h: round((h - d + 180) % 360 - 180)  # noqa: E731
+        for s in route["steps"]:
+            if "walk" in s:
+                print(f'    {{"walk": {at(s["walk"])}}},')
+            elif "door" in s:
+                print('    {"door": {' + ", ".join(f'"{k}": {(*at(v), turn(v[2]))}' for k, v in s["door"].items()) + "}},")
+            else:
+                print(f'    {{"safe": {(*at(s["safe"]["pos"]), turn(s["safe"]["facing"]))}}},  # {s["safe"]["kind"]}')
 
 
 if __name__ == "__main__":

@@ -47,15 +47,13 @@ shows, and press **Base > Teach safe or nightstand** in the app. Then it walks s
 that it searches for the safe by sight, which doesn't work in every base.) A new wipe or a new base needs nothing:
 press Start in your grow room and the bot sees which way the base faces (they're all built the same inside).
 
-**Staying in the grow room?** Turn off **Settings > Use house or trailer storage** before starting. When the safe or nightstand fills, the bot stops. Your recorded route stays saved.
-
-**More safes in your house?** When the grow room's safe is full, the bot can carry the weed to your other
-safes, behind doors. It only goes with a **full bag**, and it **closes every door behind it** and checks on
-screen that it's shut before it moves on (an open door lets raiders in). Show it the way once: in the app,
-**Base > Your other safes > Record the way**, then walk from your grow room to your safes like normal (open
-a door, walk through, close it behind you; open each safe you want it to use, then close it) and press
-**F8** at the last safe. **Try it** sends it on one trip with what's in your bag so you can watch. Doors
-only: a gate says "Press" both ways, so the bot can't tell if it's shut.
+**Safes in your house?** Turn on **Base > House safes**. When the grow room's storage **and** the bag are full,
+the bot takes the weed to your house's safes. Nothing to record or set up: every house is built the same, so it
+already knows the way. It **closes every door behind it** and checks on screen that it's shut before it moves on
+(an open door lets raiders in), finds out on the first trip where your safes stand, fills them one after the other
+and comes back to farm. **Try it** sends it on one trip with what's in your bag so you can watch. It needs the
+**house**: with the trailer it finds no front door, comes back and says so. Off (the default), the bot stays in the
+grow room and stops when the storage and the bag are full.
 
 ### Good to know
 
@@ -68,10 +66,10 @@ only: a gate says "Press" both ways, so the bot can't tell if it's shut.
   swaps when you quick-transfer into a full safe), the bot puts it straight back.
 - If the bot gets stuck it walks back into the grow room and tries again; the **Activity** list in the
   app shows what it's doing, and **Full log** has every detail.
-- **Something went wrong?** Press **Bug report** next to Activity: it puts one zip on your Desktop with the
-  logs, your settings, what the bot learned about your base and the last minutes of game screenshots, small
-  enough for Discord. Nothing is sent by itself. The screenshots show your name, the chat and your base, so
-  only give it to someone you trust.
+- **Something went wrong?** Press **Send report** next to Activity and write what happened. The logs, your settings,
+  what the bot learned about your base and the last minutes of game screenshots go to the bot's developer, who is the
+  only one who can open them. Nothing is ever sent by itself. The screenshots show your name, the chat and your base.
+  Your Windows user name, PC name and keys are taken out of the text. No internet? Then the zip lands on your Desktop.
 - Unofficial fan tool, not made by or linked to Kefir. Botting may be against the game's rules:
   **use it at your own risk.**
 
@@ -104,9 +102,9 @@ machine-learning guess. You can report it as a false positive at
 | It doesn't move or turn | Use **Borderless Windowed**, not Fullscreen. |
 | It walks to ready tables but never harvests / "doesn't start a harvest" | Your interact key isn't E: set **Settings > Keybinds > Interact** to the key shown next to *Harvest* on a grow table. |
 | "doesn't open your bag" | Set **Settings > Keybinds > Inventory** to the key that opens your bag. |
-| "Your safe is full" | Empty the safe, or show the bot the way to your other safes (**Base > Your other safes**), then press Start farming again. |
+| "Your safe is full" | Empty the safe, or turn on **Base > House safes** if you have safes in your house, then press Start farming again. |
 | "A door ... might still be OPEN" | The bot couldn't see a door shut: close it in the game. It stops rather than leave your base open. |
-| "Couldn't learn the way" | Record it again: start in the grow room, close every door behind you, open each safe, F8 at the last one. Keep the game window open (not minimized) while you walk. |
+| "couldn't find your house's front door" | House safes only work with the house. With the trailer, turn them off (**Base > House safes**). |
 | App window blank or won't open | Close it, open it again. Still nothing: run the installer again. |
 | Anything else | Open the folder in Claude Code or another AI agent: `AGENTS.md` tells it how to fix the bot. |
 
@@ -178,7 +176,7 @@ Double-click **ROB RUN Farm Bot** on your desktop (or `Open App.bat`). In the ap
 - **Status**: what the bot is doing, harvests, deposits, free bag slots, running time
 - **Live view**: the bot's latest screenshot, every 2 seconds (Farm tab, next to Activity)
 - **Activity**: harvests, deposits, safe trips and problems, in plain words (**Full log** for everything,
-  **Bug report** for one zip to send when something went wrong)
+  **Send report** when something went wrong)
 - **Large safe**: the safe's $ value from the last time the bot had it open (read with Windows' built-in OCR)
 - **Settings**: wait time, how often to walk round the tables, bag checks, when to deposit, when to stop.
   Saved in `settings.json`; used the next time you press Start
@@ -230,7 +228,8 @@ and in each only the last ~30 minutes of everyday screenshots. Every harvest, ba
 | `farm_bot.py` | Vision: icon/menu detection (`detect`), grow-lamp finder, fast template matching |
 | `inventory.py` | Bag and safe screens, safe door finder, Qwen helpers |
 | `prompt.py` | Reads the game's interaction prompt (DOOR Open/Close, SMALL/MEDIUM/LARGE SAFE) |
-| `tools/record_walk.py` / `tools/learn_walk.py` | Record the way to your other safes, and turn it into a route (the app's **Record the way** runs both) |
+| `basemap.py` | The inside of a base, the same for every player: ways round the tables, the stairs, the house's doors and places for safes |
+| `tools/record_walk.py` / `tools/learn_walk.py` | For developers: record a walk and print it as a route for `basemap.py` |
 | `hotkey.py` | F8 / Pause hotkeys, and the app's pause/stop (a control file) |
 | `watch.py` | Optional watcher: 1 screenshot a second plus alerts, no input |
 | `wp.py` | Tiny WindowPilot command-line tool for calibration (`wp.py shot`) |
