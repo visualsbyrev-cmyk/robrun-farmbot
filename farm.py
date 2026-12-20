@@ -1189,14 +1189,21 @@ class Bot:
                 return
             here = learned.to_building(learned.body(p, h), d)
         if exact:
-            import math
             x, y = basemap.TABLES[i - 1]
-            way = math.degrees(math.atan2(x - here[0], y - here[1]))
-            for off in (0, -18, 18, 36, -36):
-                await self.face(way + d + off)
-                _, seen = await self.see("_nav")
-                if (seen["table_menu"] or seen["harvest_menu"]) and self.menu_table() == i:
-                    return
+            for side in range(2):  # its menu didn't show from this side (17:22: a table was 50 s late): from the other one
+                if side:
+                    other = max(basemap.stands(i - 1), key=lambda q: math.dist(here, q))
+                    await self.stand_by(i, other, here)
+                    _, _, h, p = await self.locate()
+                    if p is None:
+                        return
+                    here = learned.to_building(learned.body(p, h), d)
+                way = math.degrees(math.atan2(x - here[0], y - here[1]))
+                for off in (0, -18, 18, 36, -36):
+                    await self.face(way + d + off)
+                    _, seen = await self.see("_nav")
+                    if (seen["table_menu"] or seen["harvest_menu"]) and self.menu_table() == i:
+                        return
             return await self.face(way + d)
         way = basemap.best_view(here)
         if way is not None:
