@@ -790,12 +790,13 @@ class Bot:
         return h
 
     outside = False     # on the way to the house: no plants in view, positions are where the player really stands
+    exactly = False     # positions are where the player really stands (walking up to a table)
 
     async def locate(self, tag="_nav"):
         """(img, icons, heading, (east, north)) from one screenshot. On the way to the house the position is where the
         player really stands (doors and nightstands need that), everywhere else it's the raw reading."""
         img, d, h, p = await self.read_position(tag)
-        return img, d, h, (learned.body(p, h) if self.outside and p is not None else p)
+        return img, d, h, (learned.body(p, h) if (self.outside or self.exactly) and p is not None else p)
 
     async def read_position(self, tag="_nav"):
         """One screenshot and the minimap reading in it; turns 90 deg at a time until the heading is known."""
@@ -1078,17 +1079,20 @@ class Bot:
         """Go and stand right next to table i (at `stand`, in the building), closer to it than to any other."""
         import math
         d = learned.base_dir()
-        if math.dist(here, stand) > 1.2:
-            await self.walk_in_room(learned.to_map(stand, d), tol=1.0, max_steps=20)
-        for _ in range(4):
-            _, _, h, p = await self.locate()
-            if p is None or h is None:
-                return
-            me = learned.body(p, h)
-            (far, k), (second, _) = basemap.nearest(learned.to_building(me, d))[:2]
-            if k == i - 1 and far < 0.9 and second - far > 0.45:
-                return
-            await self.nudge(learned.to_map(stand, d), me, h)
+        self.exactly = True
+        try:
+            if math.dist(here, stand) > 1.2:
+                await self.walk_in_room(learned.to_map(stand, d), tol=0.8, max_steps=20)
+            for _ in range(4):
+                _, _, h, me = await self.locate()
+                if me is None or h is None:
+                    return
+                (far, k), (second, _) = basemap.nearest(learned.to_building(me, d))[:2]
+                if k == i - 1 and far < basemap.CLOSE + 0.05 and second - far > 0.45:
+                    return
+                await self.nudge(learned.to_map(stand, d), me, h)
+        finally:
+            self.exactly = False
 
     async def visit_room_table(self, i, pose=None, other=False) -> str:
         """Go to table i (1-6) of the grow room and look at it. Like visit_table, but the places are known: stand in
@@ -1165,9 +1169,10 @@ class Bot:
             await asyncio.sleep(0.15)
         return f
 
-    async def wait_at(self, i):
-        """Wait next to the table that's ready next, instead of wandering about; looking over the room, so a table
-        that's ready sooner than expected is seen (2026-12-20: five of them were, behind the bot's back)."""
+    async def wait_at(self, i, exact=False):
+        """Wait next to the table that's ready next, instead of wandering about. exact: we know when it's ready, so look
+        at it with its menu up (Harvest lights up the moment it's ready). Otherwise look over the room, so a table that's
+        ready sooner than expected is seen (2026-12-20: five of them were, behind the bot's back)."""
         import math
         d = learned.base_dir()
         _, _, h, p = await self.locate()
@@ -1175,15 +1180,38 @@ class Bot:
             return
         here = learned.to_building(learned.body(p, h), d)
         (far, k), (second, _) = basemap.nearest(here)[:2]
-        if k != i - 1 or far > 0.9 or second - far < 0.45:
+        if k != i - 1 or far > basemap.CLOSE + 0.05 or second - far < 0.45:
             await self.stand_by(i, min(basemap.stands(i - 1), key=lambda q: basemap.way_length(here, q)), here)
             _, _, h, p = await self.locate()
             if p is None:
                 return
             here = learned.to_building(learned.body(p, h), d)
+        if exact:
+            import math
+            x, y = basemap.TABLES[i - 1]
+            way = math.degrees(math.atan2(x - here[0], y - here[1]))
+            for off in (0, -18, 18, 36, -36):
+                await self.face(way + d + off)
+                _, seen = await self.see("_nav")
+                if (seen["table_menu"] or seen["harvest_menu"]) and self.menu_table() == i:
+                    return
+            return await self.face(way + d)
         way = basemap.best_view(here)
         if way is not None:
             await self.face(way + d)
+
+    async def wait_ripe(self, secs) -> bool:
+        """Standing at a table with its menu up, any moment ready: True as soon as Harvest lights up."""
+        t_end, gone = time.time() + secs, 0
+        while time.time() < t_end:
+            _, d = await self.see("_ripe")
+            if d["harvest_menu"]:
+                return True
+            gone = 0 if d["table_menu"] else gone + 1  # (a moth or a leaf in front of it hides it for a moment)
+            if gone >= 4:
+                return False
+            await asyncio.sleep(0.35)
+        return False
 
     async def visit_table(self, sched, tid) -> str:
         """Walk to a scheduled harvest spot (minimap) and face its table the way we did when we harvested it.
@@ -1218,7 +1246,8 @@ class Bot:
         ready shows up; False when the time is up or a scheduled table falls due."""
         t_end = time.time() + seconds
         while time.time() < t_end:
-            await asyncio.sleep(min(10.0, max(0.0, t_end - time.time())))
+            left = t_end - time.time()
+            await asyncio.sleep(min(10.0 if left > 22 else 2.0, max(0.0, left)))
             if time.time() >= t_end:
                 break
             _, d = await self.see("_watch")
@@ -1352,9 +1381,41 @@ class Bot:
         print("  storage: no safe or nightstand in its usual corner")
         return False
 
+    async def storage_in_front(self) -> bool:
+        """Open the grow room's storage from right in front of it, where every grow room has it. False if it isn't
+        there (or the player has shown it another place): then the older ways have a go."""
+        import math
+        d, sf = learned.base_dir(), learned.safe()
+        if d is None or (sf is not None and math.dist(learned.to_building(sf[:2], d), basemap.STORAGE) > 4):
+            return False
+        stand, at = learned.to_map(basemap.STORAGE_FRONT, d), learned.to_map(basemap.STORAGE, d)
+        self.exactly = True
+        try:
+            await self.walk_in_room(stand, tol=0.9, max_steps=20)
+            for dy in (0, *STORAGE_DOWN):  # a safe level, a nightstand sometimes only looking down a little
+                if dy:
+                    self.nightstand_tilted = True
+                    await self.tilt(dy)
+                seen = await self.prompt_at(prompt.SAFES, stand, at, "_nav", looks=3)
+                if seen and seen[1] == "open":
+                    if sf is None and self.last_pos is not None:
+                        print(f"  storage: found the {seen[0].replace('_', ' ')} by itself")
+                        learned.teach_storage(self.last_pos, self.last_heading, seen[0])
+                    return await self.open_safe_here()
+        finally:
+            self.exactly = False
+        if self.nightstand_tilted:
+            await self.level_camera()
+            self.nightstand_tilted = False
+        return False
+
+    nightstand_tilted = False
+
     async def goto_safe_map(self) -> bool:
         """Walk to the safe using the minimap: via the doorway point, then the safe spot, then face west
         until the storage prompt shows. Points measured from successful trips (minimap px)."""
+        if await self.storage_in_front():
+            return True
         sf = learned.safe()
         if sf is None and learned.storage_spots():
             print("  nav: looking for the safe or nightstand where every grow room has it")
@@ -2196,6 +2257,11 @@ async def main(a):
                         continue
                     if room:
                         due = sched.due_tables(now)
+                        own = bot.menu_table() if d["table_menu"] else None
+                        if own in due and abs(sched.due_time(own) - now) < 25:  # right in front of us: stay and wait for it
+                            if await bot.wait_ripe(sched.due_time(own) + 20 - now):
+                                target = own
+                                continue
                         if due:
                             p, h = bot.last_pos, bot.last_heading
                             here = learned.in_building(p, h)
@@ -2211,6 +2277,10 @@ async def main(a):
                             if res == "icon":  # ready, but its prompt doesn't show from here: walk up to the icon
                                 res = "menu" if await bot.goto("ready", max_steps=14) else "unknown"
                             if res != "menu":
+                                if res == "not_ready" and abs(sched.due_time(tid) - time.time()) < 25 and \
+                                        await bot.wait_ripe(sched.due_time(tid) + 15 - time.time()):
+                                    target = tid
+                                    continue
                                 grown = await bot.read_growth(tid) if res == "not_ready" else None
                                 if grown is not None:
                                     sched.grown(tid, time.time(), grown)
@@ -2265,7 +2335,7 @@ async def main(a):
                                 sched.save(SCHED_PATH)
                             continue
                         nxt = sched.next_table()
-                        await bot.wait_at(nxt)
+                        await bot.wait_at(nxt, exact=sched.tables[nxt].read == 1)
                         wait = sched.seconds_until_next(time.time())
                         if wait > 3:
                             print(f"  nothing ready: waiting {min(a.idle_wait, wait) / 60:.1f} min next to table {nxt} (ready in {wait / 60:.1f} min)")

@@ -49,13 +49,18 @@ class Night(World):
         self.free_storage = room_for
         self.trips = []
         self.waits = []
+        self.spot, self.luck = None, False
         self.bars = True  # the bar on a table's own screen can be read
 
     def reach(self):
         """(table under the crosshair, is it ready), if one is close enough for its prompt."""
         for d, i in basemap.nearest(self.pos):  # the game takes the closest one, whichever way the player looks
             if d < 1.2 and i + 1 in self.tables:
-                return i + 1, self.t >= self.ready_at[i + 1]
+                x, y = basemap.TABLES[i]
+                off = abs((math.degrees(math.atan2(x - self.pos[0], y - self.pos[1])) - (self.h - self.d) + 180) % 360 - 180)
+                if d > basemap.CLOSE + 0.05 and (d, off) != self.spot:  # from further away it only shows now and then
+                    self.spot, self.luck = (d, off), self.rng.random() < 0.25
+                return (i + 1, self.t >= self.ready_at[i + 1]) if d <= basemap.CLOSE + 0.05 or self.luck else None
         return None
 
     def icons(self):
@@ -74,7 +79,7 @@ class Night(World):
         d = math.dist(self.pos, (x, y))
         off = abs((math.degrees(math.atan2(x - self.pos[0], y - self.pos[1])) - (self.h - self.d) + 180) % 360 - 180)
         low = self.storage == "large_nightstand"
-        if d < 2.6 and off < 20 and (100 <= self.tilted <= 500 if low else abs(self.tilted) < 150):
+        if d < 1.4 and off < 25 and (100 <= self.tilted <= 500 if low else abs(self.tilted) < 150):
             return self.storage, "open"
         return super().prompt()  # the house's doors and nightstands
 

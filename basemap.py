@@ -27,12 +27,14 @@ STAIRS = (23.5, 13.4)      # half way up, in front of the door
 # their time: a table ripens one grow time after its last harvest).
 TABLES = [(16.3, 19.5), (19.2, 20.0), (16.9, 16.8), (19.0, 16.7), (16.5, 13.6), (19.4, 14.0)]
 # The same tables' outlines (left, bottom, right, top).
+CLOSE = 0.6   # px from a table's edge: up to here its menu shows on 83% of the looks toward it, further away on 25%
 SPLIT = (17.65, 17.6, 18.05)   # where the left table of a row ends and the right one begins
 BOXES = [b for (x0, y0, x1, y1), m in zip(ROWS, SPLIT) for b in ((x0, y0, m, y1), (m, y0, x1, y1))]
 # The walkways between the rows, top to bottom. A table is reached from the one above or below it.
 WALKWAYS = (21.6, 18.3, 15.3, 12.3)
 # The safe or nightstand: three bases' taught spots look at the same point in the corner. Stand here to open it.
 STORAGE = (11.5, 16.7)
+STORAGE_FRONT = (12.45, 16.55)   # where the player really stands right in front of it: from 1.4 px on its menu is gone
 STORAGE_STANDS = [(13.0, 17.3), (11.4, 18.8)]
 # The minimap reading is this far behind the player, whichever way they look (527 turns on the spot: the reading
 # walks in a circle of this size). Matters close to a table: two readings of one spot can be 1.4 px apart.
@@ -47,10 +49,10 @@ def body(p, facing):
 
 def stands(i):
     """Where to stand for table i (0-5): right next to it, in the walkway above it and in the one below. Not in the
-    middle of a walkway: the menu shows within 1.2 px of a table, and it's always the closest table's."""
+    middle of a walkway: the menu shows from CLOSE by, and it's always the closest table's."""
     x = 16.3 if i % 2 == 0 else 18.9
     _, y0, _, y1 = BOXES[i]
-    return [(x, y1 + 0.6), (x, y0 - 0.6)]
+    return [(x, y1 + CLOSE - 0.15), (x, y0 - CLOSE + 0.15)]
 
 
 def nearest(p):
