@@ -103,26 +103,31 @@ def room_path(a, b):
 
 # ---------------------------------------------------------------- the house
 # Doors: "a" is where to stand to open it on the way out, "b" where to close it again on the other side, each with
-# the way to face (degrees, 0 = up). Safes: every place where one can stand; which of them a player really has is
-# found out on the first trip. This is the house: the trailer is built differently and has no way here yet (its
-# door isn't where the house's front door is, so the bot finds no door there, and comes back).
+# the way to face (degrees, 0 = up); "at" is the door itself. Safes: every place where a safe or nightstand can stand
+# ("at"), and where to stand for it; which of them a player really has is found out on the first trip. All of it is
+# where the player really stands (learned.body), not the raw reading; only the first three points, in the grow room,
+# are readings. Measured on 1,500 pictures of two trips on 2026-12-20: a door shows its prompt from up to 1.9 px away,
+# a nightstand from 1.2 px in front of it, and the nightstands of a row stand 1.2 px apart. "out": toward the end of
+# its row; aiming starts on that side, so an error ends beside the row and not at the neighbour.
+# This is the house: the trailer is built differently and has no way here yet (its door isn't where the house's front
+# door is, so the bot finds no door there, and comes back).
 HOUSE = [
     {"walk": (22.9, 18.6)}, {"walk": (23.2, 16.6)}, {"walk": (23.4, 13.4)},
-    {"door": {"a": (23.5, 10.8, 179), "b": (23.8, 6.1, -2)}, "name": "grow room door"},
+    {"door": {"a": (23.6, 9.9, 180), "b": (23.9, 6.7, 0), "at": (23.7, 8.3)}, "name": "grow room door"},
     {"walk": (20.9, 5.1)}, {"walk": (18.3, 4.3)}, {"walk": (16.4, 3.7)}, {"walk": (13.9, 2.8)}, {"walk": (11.3, 2.0)},
     {"walk": (8.7, 1.1)}, {"walk": (6.1, 0.3)}, {"walk": (3.4, 0.4)}, {"walk": (0.9, 1.3)}, {"walk": (-1.4, 2.5)},
-    {"walk": (-3.8, 3.6)}, {"walk": (-6.5, 4.4)},
-    {"door": {"a": (-9.5, 4.9, -90), "b": (-14.1, 4.9, 49)}, "name": "front door"},
-    {"walk": (-16.6, 6.0)},
-    {"safe": (-18.7, 6.9, -64), "name": "living room"},
-    {"walk": (-18.4, 4.3)},
-    {"door": {"a": (-17.5, 1.3, 165), "b": (-18.2, -1.8, 74)}, "name": "garage door"},
-    {"walk": (-17.0, -3.0)},
-    {"safe": (-14.9, -2.9, 29), "name": "garage 1"},
-    {"safe": (-12.6, -3.5, -12), "name": "garage 2"},
-    {"safe": (-11.5, -3.6, -3), "name": "garage 3"},
-    {"walk": (-14.4, -3.0)}, {"walk": (-17.1, -3.4)},
-    {"safe": (-18.3, -4.2, -24), "name": "garage 4"},
-    {"safe": (-19.4, -4.4, -2), "name": "garage 5"},
+    {"walk": (-3.8, 3.6)}, {"walk": (-6.5, 4.6)},
+    {"door": {"a": (-10.3, 5.2, -90), "b": (-13.4, 5.3, 90), "at": (-11.9, 5.2)}, "name": "front door"},
+    {"walk": (-16.9, 6.6)},
+    {"safe": (-19.0, 8.1, -90), "at": (-20.2, 8.1), "out": (0, -0.2), "name": "living room 1"},
+    {"safe": (-19.0, 9.3, -90), "at": (-20.2, 9.3), "out": (0, 0.2), "name": "living room 2"},
+    {"walk": (-18.3, 6.0)}, {"walk": (-17.5, 3.0)},
+    {"door": {"a": (-17.4, 1.1, 180), "b": (-17.4, -2.1, 0), "at": (-17.4, -0.5)}, "name": "garage door"},
+    {"safe": (-19.1, -2.6, 0), "at": (-19.1, -1.5), "out": (0.2, 0), "name": "garage 1"},
+    {"safe": (-20.4, -2.6, 0), "at": (-20.4, -1.5), "out": (-0.2, 0), "name": "garage 2"},
+    {"walk": (-17.0, -2.5)}, {"walk": (-15.4, -2.45)},   # between the nightstands and the car
+    {"safe": (-14.3, -2.5, 0), "at": (-14.3, -1.5), "out": (-0.2, 0), "name": "garage 3"},
+    {"safe": (-13.05, -2.5, 0), "at": (-13.05, -1.5), "name": "garage 4"},
+    {"safe": (-11.8, -2.5, 0), "at": (-11.8, -1.5), "out": (0.2, 0), "name": "garage 5"},
 ]
 SLOTS = [s["name"] for s in HOUSE if "safe" in s]

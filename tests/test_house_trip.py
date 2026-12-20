@@ -23,14 +23,17 @@ import learned  # noqa: E402
 WALLS = basemap.WALLS + [
     ((24.9, 6.9), (24.9, 24.0)), ((22.2, 6.9), (22.7, 6.9)), ((24.6, 6.9), (24.9, 6.9)),       # stairs, front of the container
     ((10.0, 24.0), (24.9, 24.0)), ((10.0, 10.8), (10.0, 24.0)), ((10.0, 10.8), (22.2, 10.8)),  # the grow room
-    ((-12.1, 0.1), (-12.1, 4.1)), ((-12.1, 5.8), (-12.1, 10.0)),                              # the house's front
-    ((-22.0, 0.1), (-18.7, 0.1)), ((-16.5, 0.1), (-7.0, 0.1)), ((-7.0, -8.0), (-7.0, 0.1)),    # living room / garage
-    ((-22.0, -8.0), (-22.0, 10.0)), ((-22.0, 10.0), (-12.1, 10.0))]
-DOORS = {"grow room door": ((22.7, 6.9), (24.6, 6.9)), "front door": ((-12.1, 4.1), (-12.1, 5.8)),
-         "garage door": ((-18.7, 0.1), (-16.5, 0.1))}
-# a safe stands about 2 px in front of where the player stood to open it
-SAFE_AT = {s["name"]: (s["safe"][0] + 2 * math.sin(math.radians(s["safe"][2])), s["safe"][1] + 2 * math.cos(math.radians(s["safe"][2])))
-           for s in basemap.HOUSE if "safe" in s}
+    ((-11.9, -0.5), (-11.9, 4.3)), ((-11.9, 6.1), (-11.9, 11.0)),                              # the house's front
+    ((-22.0, -0.5), (-18.4, -0.5)), ((-16.4, -0.5), (-7.0, -0.5)), ((-7.0, -8.0), (-7.0, -0.5)),  # living room / garage
+    ((-20.6, -0.5), (-20.6, 11.0)), ((-22.0, -8.0), (-22.0, -0.5)), ((-20.6, 11.0), (-11.9, 11.0)),
+    ((-15.8, -3.4), (-10.8, -3.4)), ((-15.8, -5.6), (-15.8, -3.4)), ((-10.8, -5.6), (-10.8, -3.4)), ((-15.8, -5.6), (-10.8, -5.6))]  # car
+DOORS = {"grow room door": ((22.7, 8.3), (24.6, 8.3)), "front door": ((-11.9, 4.3), (-11.9, 6.1)),
+         "garage door": ((-18.4, -0.5), (-16.4, -0.5))}
+SAFE_AT = {s["name"]: s["at"] for s in basemap.HOUSE if "safe" in s}
+# 0.8 px wide, 0.5 px deep, a gap of 0.2 px to the next one: their fronts and sides
+WALLS += [w for k, (x, y) in SAFE_AT.items() for w in (
+    [((x + .3, y - .4), (x + .3, y + .4)), ((x - .3, y - .4), (x + .3, y - .4)), ((x - .3, y + .4), (x + .3, y + .4))] if k[0] == "l" else
+    [((x - .4, y - .25), (x + .4, y - .25)), ((x - .4, y - .25), (x - .4, y + .25)), ((x + .4, y - .25), (x + .4, y + .25))])]
 
 
 def mid(s):
@@ -38,12 +41,13 @@ def mid(s):
 
 
 class World:
-    def __init__(self, facing, at, safes=tuple(SAFE_AT), doors=tuple(DOORS), seed=1, noise=0.25):
+    def __init__(self, facing, at, safes=tuple(SAFE_AT), doors=tuple(DOORS), seed=1, noise=0.25, low=()):
         self.d, self.pos, self.rng, self.noise = facing, tuple(at), random.Random(seed), noise
         self.h = self.rng.uniform(-180, 180)  # compass
         self.open = {k: False for k in doors}
         self.safes = {k: 3 for k in safes}    # free stacks
         self.bag = 2
+        self.low, self.tilted = set(low), 0   # nightstands: their prompt only shows looking down
         self.screen = None
         self.log, self.left_open = [], []
 
@@ -69,9 +73,11 @@ class World:
         best = None
         for k, s in [*((k, mid(DOORS[k])) for k in self.open), *((k, SAFE_AT[k]) for k in self.safes)]:
             d = math.dist(self.pos, s)
+            if d > (1.9 if k in DOORS else 1.5):  # measured: no prompt from further away
+                continue
             off = abs((math.degrees(math.atan2(s[0] - self.pos[0], s[1] - self.pos[1])) - (self.h - self.d) + 180) % 360 - 180)
-            if d < 4.2 and off < (34 if k in DOORS else 26) and (best is None or off < best[0]):  # what's under the crosshair
-                if k in DOORS or not self.blocked(self.pos, s):
+            if off < (34 if k in DOORS else 26) and (best is None or off < best[0]):  # what's under the crosshair
+                if (100 <= self.tilted <= 500 if k in self.low else abs(self.tilted) < 150):
                     best = (off, k)
         return best and best[1]
 
@@ -79,7 +85,7 @@ class World:
         t = None if self.screen else self.target()
         if t is None:
             return None, None
-        return ("door", "close" if self.open[t] else "open") if t in DOORS else ("medium_safe", "open")
+        return ("door", "close" if self.open[t] else "open") if t in DOORS else ("large_nightstand" if t in self.low else "medium_safe", "open")
 
     def press(self):
         t = self.target()
@@ -105,7 +111,10 @@ class Bot(farm.Bot):
         return "img", {"ready": [], "harvest_menu": None}
 
     async def level_camera(self):
-        pass
+        self.w.tilted = 0
+
+    async def tilt(self, dy, duration=0.0):
+        self.w.tilted += dy
 
     async def face_heading(self, deg, tries=8):
         self.w.h = deg
@@ -114,9 +123,10 @@ class Bot(farm.Bot):
     async def turn(self, counts):
         self.w.h = (self.w.h + counts / farm.COUNTS_PER_DEG * self.w.rng.uniform(.97, 1.03) + 180) % 360 - 180
 
-    async def locate(self, tag="_nav"):
-        n = self.w.noise
-        p = (self.w.pos[0] + self.w.rng.uniform(-n, n), self.w.pos[1] + self.w.rng.uniform(-n, n))
+    async def read_position(self, tag="_nav"):
+        n, a = self.w.noise, math.radians(self.w.h - self.w.d)  # the reading is a little behind the player
+        p = (self.w.pos[0] - basemap.BEHIND * math.sin(a) + self.w.rng.uniform(-n, n),
+             self.w.pos[1] - basemap.BEHIND * math.cos(a) + self.w.rng.uniform(-n, n))
         return "img", {}, self.w.h + self.w.rng.uniform(-2, 2), learned.to_map(p, self.w.d)
 
     async def call(self, name, **a):
@@ -125,12 +135,15 @@ class Bot(farm.Bot):
             self.w.move((0.5 + 2.45 * a["seconds"]) * self.w.rng.uniform(.85, 1.1), {"w": 0, "s": 180, "a": -90, "d": 90}[a["keys"]])
         elif name == "press_key" and a["keys"] == "interact":
             self.w.press()
+        elif name == "press_key" and a["keys"] == "esc":
+            self.w.screen = None
         return None, ""
 
     async def walk(self, secs=farm.WALK_STEP, stuck_check=False):
         await self.call("hold_key", keys="w", seconds=secs)
 
     async def deposit(self):
+        assert not self.look_only
         k, self.w.screen = self.w.screen, None
         n = min(self.w.bag, self.w.safes[k])
         self.w.bag -= n
@@ -156,17 +169,19 @@ class TestHouseTrip(unittest.TestCase):
                   mock.patch.object(farm.asyncio, "sleep", lambda s=0: real(0)),
                   mock.patch.object(farm.inventory, "safe_open", lambda img: self.w.screen is not None),
                   mock.patch.object(farm.inventory, "safe_kind", lambda img: "medium_safe"),
+                  mock.patch.object(farm.inventory, "safe_empty_slot", lambda img: (1, 1)),
                   mock.patch.object(farm.prompt, "read", lambda img: self.w.prompt())):
             p.start()
             self.addCleanup(p.stop)
         hotkey.door_open.clear()
 
-    def trip(self, w, data=None):
+    def trip(self, w, data=None, look_only=False):
         self.w = w
         learned._D.clear()
         learned._D.update({"base_dir": w.d % 360, "angle_samples": [w.d % 180] * 20,
                            "walk_samples": [[t / 10, 0.59 + 0.245 * t] for t in range(1, 15)] * 2, **(data or {})})
         bot, out = Bot(w), io.StringIO()
+        bot.look_only = look_only
         with contextlib.redirect_stdout(out):
             try:
                 ok = asyncio.run(bot.storage_trip())
@@ -190,15 +205,15 @@ class TestHouseTrip(unittest.TestCase):
             self.assertIs(ok, True, f"{msg}\n{self.said}")
             self.assertEqual(w.bag, 0, msg)
             self.safe_and_home(w, msg)
-            self.assertEqual([x for x in w.log if x.startswith("safe")], ["safe living room"], msg)
+            self.assertEqual([x for x in w.log if x.startswith("safe")], ["safe living room 1"], msg)
 
     def test_every_safe_in_turn_and_home_through_both_doors(self):
         for seed in range(6):
             w = World(177 + 31 * seed, IN_ROOM[seed], seed=seed)
-            w.bag = 14  # fills the first four of 3 each, the rest goes into the fifth
+            w.bag = 20  # fills the first six of 3 each, the rest goes into the seventh
             ok, _ = self.trip(w)
             self.assertIs(ok, True, self.said)
-            self.assertEqual((w.bag, sum(w.safes.values())), (0, 4))
+            self.assertEqual((w.bag, sum(w.safes.values())), (0, 1))
             self.safe_and_home(w, seed)
 
     def test_only_some_places_have_a_safe(self):
@@ -207,7 +222,7 @@ class TestHouseTrip(unittest.TestCase):
             ok, _ = self.trip(w)
             self.assertIs(ok, True, f"{have}\n{self.said}")
             self.safe_and_home(w, have)
-            self.assertTrue(learned.slot_empty("living room"))
+            self.assertTrue(learned.slot_empty("living room 1"))
             self.assertEqual(learned.house_safes(), 1)
             slots = copy.deepcopy(learned._D["house_slots"])
             w2 = World(60 * seed + 10, IN_ROOM[seed], safes=have, seed=seed + 50)
@@ -215,6 +230,49 @@ class TestHouseTrip(unittest.TestCase):
             self.assertIs(ok, True, self.said)
             self.assertNotIn("living room", self.said)
             self.safe_and_home(w2, have)
+
+    def test_nightstands_instead_of_safes(self):
+        """A nightstand is short: its prompt only shows looking down. The doors are always looked at level."""
+        for seed in range(6):
+            w = World(60 * seed + 5, IN_ROOM[seed], seed=seed, low=SAFE_AT)
+            w.bag = 20
+            ok, _ = self.trip(w)
+            self.assertIs(ok, True, self.said)
+            self.assertEqual((w.bag, sum(w.safes.values())), (0, 1))
+            self.assertEqual(w.tilted, 0)
+            self.safe_and_home(w, seed)
+            self.assertTrue(learned.slot_low("garage 1"))
+            slots = copy.deepcopy(learned._D["house_slots"])
+            w2 = World(60 * seed + 5, IN_ROOM[seed + 1], seed=seed + 20, low=SAFE_AT)
+            ok, _ = self.trip(w2, {"house_slots": slots})
+            self.assertIs(ok, True, self.said)
+            self.safe_and_home(w2, seed)
+
+    def test_safes_and_nightstands_mixed(self):
+        low = ("living room 1", "garage 2", "garage 5")
+        for seed in range(6):
+            w = World(60 * seed + 25, IN_ROOM[seed], seed=seed, low=low)
+            w.bag = 8
+            ok, _ = self.trip(w)
+            self.assertIs(ok, True, self.said)
+            self.safe_and_home(w, seed)
+
+    def test_look_only(self):
+        """Opens what's there, puts nothing in."""
+        w = World(310, IN_ROOM[3], seed=2, low=SAFE_AT)
+        ok, bot = self.trip(w, look_only=True)
+        self.assertIs(ok, True, self.said)
+        self.assertEqual((w.bag, sum(w.safes.values())), (2, 21))
+        self.assertEqual(learned.slots(), dict.fromkeys(SAFE_AT, "nightstand"))
+        self.assertFalse(bot.safe_full)
+        self.safe_and_home(w, "look only")
+
+    def test_slots_remembered_by_1_8(self):
+        """1.8 looked at fewer places under other names: what it noted doesn't keep anyone from being looked at."""
+        w = World(130, IN_ROOM[0], safes=("garage 1",))
+        ok, _ = self.trip(w, {"house_slots": {"living room": [True, round(time.time())], "garage 1": [False, round(time.time())]}})
+        self.assertIs(ok, True, self.said)
+        self.assertEqual(learned.house_safes(), 1)
 
     def test_no_safe_at_all(self):
         w = World(200, IN_ROOM[0], safes=())

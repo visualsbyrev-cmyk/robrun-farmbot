@@ -205,7 +205,7 @@ class TestAtStart(Base):
         sched = os.path.join(self.dir, "schedule.json")
         with mock.patch.object(farm, "compass_heading", lambda img: bot.h if abs(bot.h) < 95 else None), \
                 mock.patch.object(farm.minimap, "outline", lambda img, any_size=False: (78, 67, (d - bot.h) % 180, *learned.OUTLINE)), \
-                mock.patch.object(farm.minimap, "position", lambda img, h, o=None: learned.to_map(at, d)), \
+                mock.patch.object(farm.minimap, "position", lambda img, h, o=None, exact=True: learned.to_map(at, d)), \
                 mock.patch.object(farm, "SCHED_PATH", sched):
             return asyncio.run(bot.check_base()), sched
 

@@ -24,7 +24,7 @@ from tests.test_house_trip import WALLS, World  # noqa: E402
 
 MIN = 60.0
 ARGS = dict(goto=None, pick="nearest", max_harvests=500, harvest_wait=12, idle_wait=600, bag_every=10, min_free=3,
-            deposit_only=False, bank_now=False, check_bag=False, door_test=False, storage_now=False, skip_safes=0,
+            deposit_only=False, bank_now=False, check_bag=False, door_test=False, storage_now=False, check_house=False, skip_safes=0,
             fast_harvest=True, tour_every=600, no_idle_bank=False, no_patrol=False, patrol=False, no_direct_capture=True,
             grow_room_only=True, key_interact="e", key_inventory="tab", key_forward="w", key_back="s", key_left="a",
             key_right="d", key_transfer="ctrl")

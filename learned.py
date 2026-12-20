@@ -403,10 +403,12 @@ def storage_route():
         if "walk" in s:
             out.append({"walk": list(to_map(s["walk"], d))})
         elif "door" in s:
-            out.append({"door": {k: [*to_map(v[:2], d), _heading(v[2] + d)] for k, v in s["door"].items()}, "key": s["name"]})
+            door = {k: [*to_map(v[:2], d), _heading(v[2] + d)] for k, v in s["door"].items() if k != "at"}
+            out.append({"door": {**door, "at": list(to_map(s["door"]["at"], d))}, "key": s["name"]})
         else:
             x, y, f = s["safe"]
-            out.append({"safe": {"kind": "storage", "pos": list(to_map((x, y), d)), "facing": _heading(f + d)}, "key": s["name"]})
+            out.append({"safe": {"kind": "storage", "pos": list(to_map((x, y), d)), "facing": _heading(f + d),
+                                 "at": [*to_map(s["at"], d), *to_map(s.get("out", (0, 0)), d)]}, "key": s["name"]})
     return out
 
 
@@ -417,27 +419,47 @@ def _heading(h):
 SLOT_RECHECK = 24 * 3600  # s: a place where no safe stood is looked at again after a day (they can be bought)
 
 
-def house_slot(name, there):
-    """Remember whether a safe stands at this place of the house."""
-    _D.setdefault("house_slots", {})[name] = [bool(there), round(time.time())]
+def house_slot(name, there, low=False):
+    """Remember whether a safe stands at this place of the house. low: a nightstand, only seen looking down."""
+    _D.setdefault("house_slots", {})[name] = [bool(there), round(time.time()), bool(low)]
     _save()
+
+
+def slot_low(name):
+    """Look down first at this place? Yes for a nightstand; a place not seen yet goes by what was found elsewhere."""
+    s = _D.get("house_slots", {})
+    if slot_known(name):
+        return bool(s[name][2])
+    return any(_seen(v) and v[0] and v[2] for v in s.values())
 
 
 def slot_empty(name):
     """We looked there lately and no safe stood there."""
     s = _D.get("house_slots", {}).get(name)
-    return bool(s) and not s[0] and time.time() - s[1] < SLOT_RECHECK
+    return _seen(s) and not s[0] and time.time() - s[1] < SLOT_RECHECK
 
 
 def slot_known(name):
     """A safe has been seen there before."""
-    return bool(_D.get("house_slots", {}).get(name, [False])[0])
+    s = _D.get("house_slots", {}).get(name)
+    return _seen(s) and bool(s[0])
+
+
+def _seen(s):
+    """1.8 looked at fewer places, under other names, and noted only two things: what it noted doesn't count."""
+    return bool(s) and len(s) > 2
 
 
 def house_safes():
     """How many safes the bot found in the house, or None if it hasn't looked yet."""
     s = _D.get("house_slots")
-    return sum(1 for v in s.values() if v[0]) if s else None
+    s = [v for v in (s or {}).values() if _seen(v)]
+    return sum(1 for v in s if v[0]) if s else None
+
+
+def slots():
+    """{place: "safe" / "nightstand" / None} for the places looked at so far."""
+    return {k: ("nightstand" if slot_low(k) else "safe") if v[0] else None for k, v in _D.get("house_slots", {}).items() if _seen(v)}
 
 
 def forget_slots():

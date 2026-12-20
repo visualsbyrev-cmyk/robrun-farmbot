@@ -171,11 +171,16 @@ def heading_from_outline(a, near_deg):
     return min(c, key=lambda v: abs(((v - near_deg) + 180) % 360 - 180))
 
 
-def position(img, heading_deg, o=None):
-    """Player (east, north) in minimap px relative to the building centre, or None."""
+def position(img, heading_deg, o=None, exact=True):
+    """Player (east, north) in minimap px relative to the building centre, or None. exact: turn the picture by the
+    outline's own angle instead of the compass's (one degree is 0.35 px at the grow room): that halves the error, from
+    0.42 to 0.19 px over 214 turns on the spot. Not while the base's direction is still being read."""
     o = o or outline(img)
     if o is None:
         return None
+    h = heading_from_outline(o[2], heading_deg) if exact else None
+    if h is not None and abs((h - heading_deg + 180) % 360 - 180) < 8:
+        heading_deg = h
     cx, cy = o[0], o[1]
     vx, vy = cx - PLAYER[0], cy - PLAYER[1]          # screen: x right, y down; up = camera forward
     h = math.radians(heading_deg)
