@@ -1071,8 +1071,24 @@ class Bot:
         at = learned.in_building(self.last_pos, self.last_heading)
         if at is None:
             return None
-        (miss, i), (second, _) = basemap.looked_at(*at)[:2]
-        return i + 1 if miss < 38 and second - miss > 12 else None
+        (far, i), (second, _) = basemap.looked_at(*at)[:2]
+        return i + 1 if far < 1.1 and second - far > 0.12 else None
+
+    async def stand_by(self, i, stand, here):
+        """Go and stand right next to table i (at `stand`, in the building), closer to it than to any other."""
+        import math
+        d = learned.base_dir()
+        if math.dist(here, stand) > 1.2:
+            await self.walk_in_room(learned.to_map(stand, d), tol=1.0, max_steps=20)
+        for _ in range(4):
+            _, _, h, p = await self.locate()
+            if p is None or h is None:
+                return
+            me = learned.body(p, h)
+            (far, k), (second, _) = basemap.nearest(learned.to_building(me, d))[:2]
+            if k == i - 1 and far < 0.7 and second - far > 0.25:
+                return
+            await self.nudge(learned.to_map(stand, d), me, h)
 
     async def visit_room_table(self, i, pose=None, other=False) -> str:
         """Go to table i (1-6) of the grow room and look at it. Like visit_table, but the places are known: stand in
@@ -1086,12 +1102,12 @@ class Bot:
         if p is None:
             return "unknown"
         here = learned.to_building(learned.body(p, h), d)
-        if pose and not other:
-            if math.dist(here, pose[:2]) > 0.8:
-                await self.walk_in_room(learned.to_map(pose[:2], d), tol=0.7, max_steps=20)
-        elif other or not 0.9 <= math.dist(here, basemap.TABLES[i - 1]) <= 1.9:
+        if pose and not other and basemap.nearest(pose[:2])[0][1] == i - 1:
+            stand = pose[:2]
+        else:
             stand = (max if other else min)(basemap.stands(i - 1), key=lambda q: basemap.way_length(here, q))
-            await self.walk_in_room(learned.to_map(stand, d), tol=0.7, max_steps=20)
+            pose = None
+        await self.stand_by(i, stand, here)
         grey = icon = False
         for step in range(3):
             _, _, h, p = await self.locate()
@@ -1160,9 +1176,9 @@ class Bot:
         if p is None:
             return
         here = learned.to_building(learned.body(p, h), d)
-        if math.dist(here, basemap.TABLES[i - 1]) > 2.2:
-            stand = min(basemap.stands(i - 1), key=lambda q: basemap.way_length(here, q))
-            await self.walk_in_room(learned.to_map(stand, d), tol=0.9, max_steps=20)
+        (far, k), (second, _) = basemap.nearest(here)[:2]
+        if k != i - 1 or far > 0.7 or second - far < 0.25:
+            await self.stand_by(i, min(basemap.stands(i - 1), key=lambda q: basemap.way_length(here, q)), here)
             _, _, h, p = await self.locate()
             if p is None:
                 return

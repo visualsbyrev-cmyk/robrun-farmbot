@@ -119,7 +119,7 @@ class RoomTimes:
         """The table of a harvest from building position p looking toward `facing`."""
         fits = basemap.looked_at(p, facing)
         free = [(m, i + 1) for m, i in fits if not self.tables[i + 1].last or t - self.tables[i + 1].last >= MIN_AGE]
-        if hint and any(i == hint and m < 45 for m, i in free):
+        if hint and any(i == hint and m < free[0][0] + 0.15 for m, i in free):
             return hint
         return free[0][1] if free else fits[0][1] + 1
 
@@ -127,7 +127,7 @@ class RoomTimes:
         x = self.tables[table_id]
         if p is not None:
             bx, by = basemap.body(p, facing)
-            near = min(abs(by - w) for w in basemap.WALKWAYS) < 0.8 and 13.5 < bx < 21.2
+            near = min(abs(by - w) for w in basemap.WALKWAYS) < 0.9 and 13.5 < bx < 21.2
             x.pose = [round(bx, 2), round(by, 2), round(facing % 360, 1)] if near else None
         age = t - x.last if x.last else None
         if age is not None and age < 25:
@@ -191,7 +191,14 @@ class RoomTimes:
             x.read = -2
             x.retry = t + max(20, (1 - part) * BASE)
             return
-        x.takes = max(age / min(part + 0.005, 1), age + 12)  # the bar is about 1% exact; not ready yet, so at least this
+        takes = max(age / min(part + 0.005, 1), age + 12)  # the bar is about 1% exact; not ready yet, so at least this
+        known = sorted(v for v in (self._own(y) for k, y in self.tables.items() if k != table_id) if v)
+        usual = known[len(known) // 2] if known else None
+        if not 25 * 60 <= takes <= 70 * 60 or (usual and abs(takes / usual - 1) > 0.12 and part > 0.1):
+            # doesn't fit the last harvest we know of (someone harvested by hand, or it was booked on another table)
+            takes = usual or (x.takes if x.takes else STEPS[0])
+            x.harvests[-1] = t - part * takes
+        x.takes = takes
         x.lo, x.read = 0.0, 1
         if table_id == self.probe:
             self.probe = 0
@@ -255,7 +262,7 @@ class RoomTimes:
                         continue
                     p, h = to_building(v["positions"][-1], v["headings"][-1])
                     miss, i = basemap.looked_at(p, h)[0]
-                    if miss < 60:
+                    if miss < 1.5:
                         s.tables[i + 1].harvests += v.get("harvests", [])
                 for t in s.tables.values():
                     t.harvests = sorted(set(t.harvests))[-15:]

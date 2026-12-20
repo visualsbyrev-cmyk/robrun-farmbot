@@ -24,6 +24,8 @@ STAIRS = (23.5, 13.4)      # half way up, in front of the door
 # The six grow tables, three rows of two: the point every harvest looked at (161 harvests on two bases, told apart by
 # their time: a table ripens one grow time after its last harvest).
 TABLES = [(16.3, 19.5), (19.2, 20.0), (16.9, 16.8), (19.0, 16.7), (16.5, 13.6), (19.4, 14.0)]
+# The same tables' outlines (left, bottom, right, top).
+BOXES = [(x0, y0, x1, y1) for y0, y1 in ((19.2, 20.4), (16.2, 17.4), (12.8, 14.0)) for x0, x1 in ((15.0, 17.7), (18.1, 20.8))]
 # The walkways between the rows, top to bottom. A table is reached from the one above or below it.
 WALKWAYS = (21.6, 18.3, 15.3, 12.3)
 # The safe or nightstand: three bases' taught spots look at the same point in the corner. Stand here to open it.
@@ -41,11 +43,19 @@ def body(p, facing):
 
 
 def stands(i):
-    """Where to stand for table i (0-5): in the walkway above it and in the one below."""
-    x, y = TABLES[i]
-    row = i // 2
-    x += 0.4 if i % 2 == 0 else -0.4  # toward the middle: shorter ways, and clear of the side walls
-    return [(x, min(WALKWAYS[row], y + 1.7)), (x, max(WALKWAYS[row + 1], y - 1.7))]
+    """Where to stand for table i (0-5): right next to it, in the walkway above it and in the one below. Not in the
+    middle of a walkway: the menu shows within 0.9 px of a table, and it's always the closest table's."""
+    x = 16.2 if i % 2 == 0 else 19.0
+    _, y0, _, y1 = BOXES[i]
+    return [(x, y1 + 0.4), (x, y0 - 0.4)]
+
+
+def nearest(p):
+    """[(distance from p, where the player stands, to the table's edge, table)], nearest first."""
+    out = []
+    for i, (x0, y0, x1, y1) in enumerate(BOXES):
+        out.append((math.dist(p, (min(max(p[0], x0), x1), min(max(p[1], y0), y1))), i))
+    return sorted(out)
 
 
 def best_view(p):
@@ -61,14 +71,10 @@ def best_view(p):
 
 
 def looked_at(p, facing):
-    """Tables in the order of how well they fit a harvest from `p` (a reading) looking toward `facing`:
-    [(how badly it fits, table)]."""
-    x, y = body(p, facing)
-    out = []
-    for i, (tx, ty) in enumerate(TABLES):
-        off = abs((math.degrees(math.atan2(tx - x, ty - y)) - facing + 180) % 360 - 180)
-        out.append((min(off, 90) + 25 * max(0.0, math.hypot(tx - x, ty - y) - 2.0), i))
-    return sorted(out)
+    """Tables in the order of whose menu shows at `p` (a reading) looking toward `facing`: [(distance, table)].
+    The game takes the table closest to the player, whichever way the camera looks: 21 of 21 harvests and bar readings
+    on 2026-12-20, told apart by their times. (Going by the direction was wrong for 6 of them.)"""
+    return nearest(body(p, facing))
 
 
 def way_length(a, b):
