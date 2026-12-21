@@ -19,8 +19,9 @@ class TestNightstandRoute(unittest.IsolatedAsyncioTestCase):
         bot=object.__new__(farm.Bot)
         bot.goto_safe_map=AsyncMock(return_value=False)
         bot.tilt=AsyncMock()
-        with patch.object(learned,'nightstand',return_value=True):
-            with self.assertRaisesRegex(SystemExit,'Nightstand'):
+        bot.no_rush = False
+        with patch.object(learned,'nightstand',return_value=True), patch.object(learned,'safe',return_value=None):
+            with self.assertRaisesRegex(SystemExit,'Nightstand'):  # (not this PC's own saved base: the test's)
                 await bot.goto_safe()
         bot.tilt.assert_not_called()
 
