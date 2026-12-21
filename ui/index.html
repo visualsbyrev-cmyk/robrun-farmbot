@@ -454,8 +454,10 @@ function buildSettings(s) {
     + POS.map(([v, t]) => `<button type="button" data-pos="${v}" aria-pressed="${s.overlay_pos === v}">${t}</button>`).join("")
     + `<button type="button" data-pos="custom" aria-pressed="${s.overlay_pos === "custom"}" title="Drag it on the game: Move on the Farm tab">Your spot</button></span></div>`;
   buildKeys($("setKeys"), s, markDirty);
-  document.querySelectorAll("#posBtns button").forEach(b => b.onclick = () => {
-    document.querySelectorAll("#posBtns button").forEach(x => x.setAttribute("aria-pressed", x === b)); markDirty();
+  document.querySelectorAll("#posBtns button").forEach(b => b.onclick = async () => {  // takes effect at once: the strip moves
+    document.querySelectorAll("#posBtns button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    const r = await api("/api/settings", { overlay_pos: b.dataset.pos });
+    saved.overlay_pos = r.settings.overlay_pos; markDirty(); toast("Overlay moved");
   });
   document.querySelectorAll("[data-pane=settings] input").forEach(i => i.addEventListener("input", markDirty));
 }

@@ -95,12 +95,15 @@ def bag_slots(img):
     see-through, so a row counts as locked when most of its slots show the X."""
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     out = []
+    below_locked = False
     for r in range(ROWS):
         y = BAG_Y0 + PITCH * r
         xs = [BAG_X0 + PITCH * c for c in range(COLS)]
         xscores = [cv2.minMaxLoc(cv2.matchTemplate(g[y - 26:y + 26, x - 26:x + 26], LOCKED_X,
                                                    cv2.TM_CCOEFF_NORMED))[1] for x in xs]
-        row_locked = sum(v >= 0.45 for v in xscores) >= COLS // 2
+        # every row under a locked one is locked too (2026-12-20: one between them read as 6 free slots)
+        row_locked = below_locked or sum(v >= 0.45 for v in xscores) >= COLS // 2
+        below_locked = row_locked
         for c, x in enumerate(xs):
             sd = float(g[y - 22:y + 22, x - 22:x + 22].std())
             if row_locked:
@@ -119,8 +122,9 @@ def bag_slots(img):
 
 def bag_summary(img) -> dict:
     s = bag_slots(img)
-    return {
-        "free": sum(1 for t in s if t[4] == "empty"),
+    boxes = overlay_boxes(img)  # a slot under the game's info box can't be seen: it doesn't count as free
+    return {                    # (2026-12-20 18:04: 8 free read where 1 was, with the box over the bag)
+        "free": sum(1 for t in s if t[4] == "empty" and not _covered(boxes, t[2], t[3])),
         "usable": sum(1 for t in s if t[4] != "locked"),
         "weed": [(t[2], t[3]) for t in s if t[5]],
         "other_items": sum(1 for t in s if t[4] == "item" and not t[5]),

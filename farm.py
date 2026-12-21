@@ -646,6 +646,12 @@ class Bot:
                 moved += 1
             if full:
                 break
+        try:  # the mouse off the items, into the bottom-left corner: the info box an item brings up covers bag slots
+            for _ in range(2):  # (they then read as free). The game reads the real mouse, so a raw movement
+                await self.call("look", dx=-1500, dy=1500, duration=0.05)
+            await asyncio.sleep(0.25)
+        except RuntimeError:
+            pass
         img, _ = await self.see("_safe_done")
         bag = inventory.bag_summary(img) if inventory.safe_open(img) else None
         left = bag["weed"] if bag else []
