@@ -460,6 +460,11 @@ function buildSettings(s) {
     saved.overlay_pos = r.settings.overlay_pos; markDirty(); toast("Overlay moved");
   });
   document.querySelectorAll("[data-pane=settings] input").forEach(i => i.addEventListener("input", markDirty));
+  const ov = document.querySelector('[data-pane=settings] input[data-k="overlay"]');
+  if (ov) ov.addEventListener("change", async () => {  // the strip on the game: on or off at once, no Save needed
+    const r = await api("/api/settings", { overlay: ov.checked });
+    saved.overlay = r.settings.overlay; markDirty(); toast(ov.checked ? "Overlay on" : "Overlay off"); poll();
+  });
 }
 const readSettings = () => {
   const o = {}; document.querySelectorAll("[data-pane=settings] input").forEach(i => o[i.dataset.k] = i.type === "checkbox" ? i.checked : +i.value);

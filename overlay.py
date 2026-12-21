@@ -66,6 +66,9 @@ def poll_status():
             with urllib.request.urlopen(req, timeout=3) as r:
                 state["s"] = json.loads(r.read())
             state["fail"] = 0
+            st = state["s"]
+            if not st.get("settings", {}).get("overlay", True) and not st.get("overlay_move"):
+                os._exit(0)  # switched off in the app
         except Exception:
             state["fail"] += 1
             if state["fail"] > 8:  # the app is gone: so are we

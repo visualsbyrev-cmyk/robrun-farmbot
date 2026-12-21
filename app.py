@@ -220,7 +220,12 @@ class Overlay:
 
     def stop(self):
         if self.proc and self.proc.poll() is None:
-            self.proc.kill()
+            # the whole tree: in a venv, pythonw.exe is a launcher that starts the real strip as its child, and
+            # killing only the launcher left the strip on the game (2026-12-20: "Hide" didn't hide it)
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.proc.pid)], capture_output=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if self.proc.poll() is None:
+                self.proc.kill()
         self.proc = None
 
 
