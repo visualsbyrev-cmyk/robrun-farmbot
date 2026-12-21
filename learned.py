@@ -194,10 +194,12 @@ def check_base(reads):
     had = any(_D.get(k) for k in ("tables", "safe_samples"))
     if old_angle is not None and _apart(old_angle, angle, 180) > 6:  # readings of one base agree within 2
         _backup()
-        walk = _D.get("walk_samples")  # how fast the character walks is the same everywhere
+        # Not about this base: how fast the character walks, and which places in the house hold a safe or nightstand
+        # (named places in building coordinates; 2026-12-21: a new server turned the base 90 degrees and the house
+        # list was lost, though the nightstands stood where they were)
+        keep = {k: _D[k] for k in ("walk_samples", "house_slots") if _D.get(k)}
         _D.clear()
-        if walk:
-            _D["walk_samples"] = walk
+        _D.update(keep)
         _remember(angle, d, reads)
         return ("new" if had else "ok"), (f"this base faces {angle:.0f} degrees (either way round), the saved one "
                                           f"{old_angle:.0f}: starting a new map")

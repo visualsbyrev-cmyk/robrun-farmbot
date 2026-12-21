@@ -40,7 +40,8 @@ def a_map(d, room=learned.ROOM):
             "tables": [wpt(p) for p in pts] * 3, "walk_samples": [[0.4, 1.2]] * 20,
             "safe_samples": [[*wpt((s * 11.2, s * 19.3)), 10.0]], "safe_routes": [[wpt((s * 13, s * 18))]],
             "storage_route": [{"walk": wpt((s * 20, s * 14))}, {"safe": {"kind": "small", "pos": wpt((-10, 2)), "facing": 3}}],
-            "prompt_spots": {"door1a": [[1, 2, 3]]}}
+            "prompt_spots": {"door1a": [[1, 2, 3]]},
+            "house_slots": {"living room 1": [True, 1797807313, True], "garage 2": [False, 1797770619, True]}}
 
 
 class Base(unittest.TestCase):
@@ -120,6 +121,8 @@ class TestSavedMap(Base):
             self.assertNotIn("storage_route", learned._D)
             self.near(learned.home(), learned.ROOM, new)
             self.assertEqual(len(learned._D["walk_samples"]), 20)  # the walking speed isn't about the base
+            self.assertEqual(learned._D["house_slots"], a_map(old)["house_slots"])  # nor the house's nightstands
+            self.assertEqual(learned.slots(), {"living room 1": "nightstand", "garage 2": None})
             with open(learned.PATH + ".bak") as f:
                 self.assertEqual(json.load(f), a_map(old))
             self.assertEqual(learned.check_base(reads(new, seed=5))[0], "ok")  # settled from then on
