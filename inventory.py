@@ -208,6 +208,37 @@ def cannot_perform(img) -> bool:
     return _toast(img)[0] >= 0.8
 
 
+def banner(img) -> bool:
+    """One of the game's notices ("... is collecting tax", "new server available") slides across the whole screen at
+    y 157-205, over the bag's and the safe's top row. See-through flat dark grey, told by the left edge, where no
+    panel is (2026-12-21: read as 6 items pushed out of the safe)."""
+    s = img[166:196, 0:430].astype(np.float32)
+    m = s.reshape(-1, 3).mean(axis=0)
+    return bool(s.std(axis=1).max() < 4.5 and s.std(axis=0).max() < 6 and m.max() - m.min() <= 2.5 and 33 <= m.mean() <= 44)
+
+
+def stack_left(before, after) -> bool:
+    """The bag holds fewer weed stacks than before. A full view makes the game swap our stack for one of the safe's own:
+    the clicked slot empties, but another stack turns up in the next free one. Slots covered in either picture don't count."""
+    boxes = overlay_boxes(before) + overlay_boxes(after)
+    a, b = (sum(1 for t in bag_slots(i) if t[5] and not _covered(boxes, t[2], t[3])) for i in (before, after))
+    return b < a
+
+
+ERROR_TITLE = cv2.imread(os.path.join(HERE, "templates", "error_title.png"), cv2.IMREAD_GRAYSCALE)
+
+
+def error_screen(img) -> bool:
+    """The game's own ERROR panel ("Server connection lost ... E-0201", with only Quit to desktop): a light band across
+    the whole screen with that title. Nothing in the game works any more behind it."""
+    for x0, x1 in ((20, 400), (1030, 1410)):  # cheap look first: this runs on every screenshot
+        s = img[300:460, x0:x1:8]
+        if s.mean() < 215 or s.std() > 12:
+            return False
+    g = cv2.cvtColor(img[305:385, 600:830], cv2.COLOR_BGR2GRAY)
+    return cv2.minMaxLoc(cv2.matchTemplate(g, ERROR_TITLE, cv2.TM_CCOEFF_NORMED))[1] >= 0.8
+
+
 def overlay_boxes(img):
     """Boxes the game draws over the bag and safe: the item tooltip and the "Cannot perform action"
     message (its box reaches into the bag's bottom-left slot). Cells under them can't be read."""
@@ -218,6 +249,8 @@ def overlay_boxes(img):
     s, (x, y) = _toast(img)
     if s >= 0.6:  # also while it fades out
         out.append((x - 80, y - 25, x + 260, y + 40))
+    if banner(img):
+        out.append((0, 157, img.shape[1], 183))  # _covered adds 28 px: the top row, not the second
     return out
 
 

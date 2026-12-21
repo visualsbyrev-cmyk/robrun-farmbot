@@ -235,6 +235,16 @@ class RoomTimes:
         if table_id == self.probe:
             self.probe = 0
 
+    def neighbours_bar(self, table_id, t, part):
+        """The table whose bar this most likely is, when it doesn't fit `table_id`: one that was harvested just when
+        this one would have been planted, while `table_id` itself was last harvested at another time. Else None.
+        (2026-12-21: table 4, harvested 16 s before, was read as table 2, and ripe table 2 was left for an hour.)"""
+        def off(i):
+            last = self.tables[i].last
+            return abs(last - (t - part * self.grow_time(i))) if last else 1e9
+        near = min((i for i in self.tables if i != table_id), key=off)
+        return near if off(near) < 60 and off(table_id) > 180 and self.tables[table_id].last else None
+
     def mark_not_ready(self, table_id, t):
         x = self.tables[table_id]
         x.seen = 0.0

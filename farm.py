@@ -160,6 +160,9 @@ class Bot:
         cv2.imwrite(path, img)
         self.frames.saved(path)
         self._t("save_frame", t0)
+        if inventory.error_screen(img):
+            raise SystemExit("The game lost its connection to the server and shows an error screen, so the bot stopped. "
+                             "Restart ROB RUN, walk to your grow room, then press Start farming again.")
         t0 = time.perf_counter()
         p = self.position_quick(img)
         self.pos_frame = self.n if p is not None else self.pos_frame  # which frame last_pos is from
@@ -638,9 +641,19 @@ class Bot:
             if not weed:
                 break
             print(f"  depositing {len(weed)} weed stacks (ctrl+click, checking each)")
+            swaps = 0
             for x, y in weed:
                 r, img = await self._deposit_one(img, x, y)
-                if r != "ok":
+                if r == "swapped":  # nothing went in. Once can be a stack that got merged; twice, clicking doesn't work
+                    swaps += 1
+                    if swaps < 2:
+                        continue
+                    n, full, img = await self._deposit_below(img)
+                    moved += n
+                    break
+                if r == "ok":
+                    swaps = 0
+                else:
                     full = True
                     break
                 moved += 1
@@ -652,6 +665,7 @@ class Bot:
             await asyncio.sleep(0.25)
         except RuntimeError:
             pass
+        img = await self._see_safe()
         img, _ = await self.see("_safe_done")
         bag = inventory.bag_summary(img) if inventory.safe_open(img) else None
         left = bag["weed"] if bag else []
@@ -664,13 +678,57 @@ class Bot:
         await asyncio.sleep(0.5)
         return moved
 
+    async def _deposit_below(self, img):
+        """The game only swaps our stacks with the safe's own. It does that when the part of the safe in view is full,
+        and the safe may go on below (2026-12-21: called full at 4.0M, it took 21 more stacks later). So scroll down to
+        its end and drag the stacks into empty slots there. (stacks moved, really full, latest screenshot)."""
+        print("  the game only swaps the stacks: looking for room further down in this safe")
+        sx, sy = inventory.safe_cell(4, 2)
+        moved, tries = 0, 0
+        while tries < 3:
+            for _ in range(3):
+                await self.call("scroll", x=round(sx * self.fx), y=round(sy * self.fx), down=10, mode="foreground")
+            await asyncio.sleep(0.4)
+            img = await self._see_safe()
+            if not inventory.safe_open(img):
+                return moved, True, img
+            weed, target = inventory.bag_summary(img)["weed"], inventory.safe_empty_slot(img)
+            if not weed:
+                return moved, False, img
+            if target is None:
+                if inventory.overlay_boxes(img):  # something is in the way: look again
+                    tries += 1
+                    await self.call("look", dx=-1500, dy=1500, duration=0.05)
+                    continue
+                print("  no empty slot down there either: this safe is full")
+                return moved, True, img
+            await self.drag_to(*weed[0], *target, mode="foreground")
+            await asyncio.sleep(0.4)
+            after = await self._see_safe()
+            if inventory.safe_open(after) and inventory.stack_left(img, after):
+                moved, tries = moved + 1, 0
+            else:
+                tries += 1
+            img = after
+        print("  couldn't move the stacks down there")
+        return moved, True, img
+
+    async def _see_safe(self):
+        """A screenshot of the safe screen without one of the game's notices sliding over its top row."""
+        for _ in range(20):
+            img, _ = await self.see("_safe")
+            if not inventory.banner(img):
+                break
+            await asyncio.sleep(0.5)
+        return img
+
     async def settled_safe(self):
         """Screenshot of the open safe once its screen has finished drawing (None if it isn't open). The
         screen fades in: a read during the fade saw 4 of 5 weed stacks and 6 items that weren't there,
         so read until two looks in a row agree."""
         prev = None
         for _ in range(6):
-            img, _ = await self.see("_safe")
+            img = await self._see_safe()
             if not inventory.safe_open(img):
                 await asyncio.sleep(0.3)
                 continue
@@ -683,12 +741,13 @@ class Bot:
         return img if inventory.safe_open(img) else None
 
     async def _deposit_one(self, before, x, y):
-        """One weed stack from bag slot (x, y) into the open safe. ("ok" | "full", latest screenshot)."""
+        """One weed stack from bag slot (x, y) into the open safe. ("ok" | "swapped" | "full", latest screenshot).
+        swapped: the slot is empty, but the bag holds as many stacks as before."""
         others0 = inventory.other_items(before)
         for attempt in range(2):
             await self.click_at(x, y, mode="foreground", modifiers="transfer")
             await asyncio.sleep(0.4)
-            img, _ = await self.see("_safe")
+            img = await self._see_safe()
             if not inventory.safe_open(img):
                 return "full", img
             if inventory.cannot_perform(img):  # the game itself says it didn't fit
@@ -697,7 +756,7 @@ class Bot:
             came_out = {k: v for k, v in inventory.other_items(img).items() if k not in others0}
             if came_out:  # a real item stays put; a tooltip or a passing glitch doesn't: look again
                 await asyncio.sleep(0.5)
-                img, _ = await self.see("_safe")
+                img = await self._see_safe()
                 came_out = {k: v for k, v in inventory.other_items(img).items() if k not in others0}
             if came_out:
                 print(f"  the safe is full: the game pushed one of its items into the bag ({len(came_out)} slots) "
@@ -705,7 +764,7 @@ class Bot:
                 img = await self._undo_swap(before, img, came_out, others0)
                 return "full", img
             if not inventory.weed_at(img, x, y):
-                return "ok", img
+                return ("ok" if inventory.stack_left(before, img) else "swapped"), img
             before = img  # the click didn't take: once more, then see whether there's room at all
         target = inventory.safe_empty_slot(img)
         if target is None:
@@ -2300,6 +2359,14 @@ async def main(a):
                                     target = tid
                                     continue
                                 grown = await bot.read_growth(tid) if res == "not_ready" else None
+                                k = grown is not None and sched.neighbours_bar(tid, time.time(), grown)
+                                if k:  # between two tables: look at it from its other side, away from that one
+                                    print(f"  table {tid}: that was table {k}'s bar ({100 * grown:.0f}%), looking from the other side")
+                                    res = await bot.visit_room_table(tid, other=True)
+                                    if res == "menu":
+                                        target = tid
+                                        continue
+                                    grown = await bot.read_growth(tid) if res == "not_ready" else None
                                 if grown == 1 and await bot.wait_ripe(5):  # ripe, only its menu wasn't read as lit
                                     target = tid
                                     continue
@@ -2357,6 +2424,8 @@ async def main(a):
                                 target = tid  # ready already
                                 continue
                             grown = await bot.read_growth(tid) if res == "not_ready" else None
+                            if grown is not None and sched.neighbours_bar(tid, time.time(), grown):
+                                grown = None  # another table's bar
                             if grown is None:
                                 sched.not_read(tid)
                                 print(f"  table {tid}: couldn't read how far it has grown")
