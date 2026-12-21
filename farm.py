@@ -636,20 +636,22 @@ class Bot:
         if img is None:
             print("  safe screen not open")
             return 0
+        img = await self._show_room(img)
+        swaps = 0
         for _ in range(3):  # passes: a stack the first read missed still goes in (2026-12-16 03:10)
             weed = inventory.bag_summary(img)["weed"]
             if not weed:
                 break
             print(f"  depositing {len(weed)} weed stacks (ctrl+click, checking each)")
-            swaps = 0
             for x, y in weed:
                 r, img = await self._deposit_one(img, x, y)
-                if r == "swapped":  # nothing went in. Once can be a stack that got merged; twice, clicking doesn't work
+                if r == "swapped":  # nothing went in: the part of the safe in view is full
                     swaps += 1
-                    if swaps < 2:
+                    img = await self._show_room(img)
+                    if swaps < 4 and inventory.safe_empty_slot(img):
                         continue
-                    n, full, img = await self._deposit_below(img)
-                    moved += n
+                    print("  the game only swaps the stacks, and there's no empty slot further down: this safe is full")
+                    full = True
                     break
                 if r == "ok":
                     swaps = 0
@@ -678,40 +680,17 @@ class Bot:
         await asyncio.sleep(0.5)
         return moved
 
-    async def _deposit_below(self, img):
-        """The game only swaps our stacks with the safe's own. It does that when the part of the safe in view is full,
-        and the safe may go on below (2026-12-21: called full at 4.0M, it took 21 more stacks later). So scroll down to
-        its end and drag the stacks into empty slots there. (stacks moved, really full, latest screenshot)."""
-        print("  the game only swaps the stacks: looking for room further down in this safe")
-        sx, sy = inventory.safe_cell(4, 2)
-        moved, tries = 0, 0
-        while tries < 3:
-            for _ in range(3):
-                await self.call("scroll", x=round(sx * self.fx), y=round(sy * self.fx), down=10, mode="foreground")
-            await asyncio.sleep(0.4)
-            img = await self._see_safe()
-            if not inventory.safe_open(img):
-                return moved, True, img
-            weed, target = inventory.bag_summary(img)["weed"], inventory.safe_empty_slot(img)
-            if not weed:
-                return moved, False, img
-            if target is None:
-                if inventory.overlay_boxes(img):  # something is in the way: look again
-                    tries += 1
-                    await self.call("look", dx=-1500, dy=1500, duration=0.05)
-                    continue
-                print("  no empty slot down there either: this safe is full")
-                return moved, True, img
-            await self.drag_to(*weed[0], *target, mode="foreground")
-            await asyncio.sleep(0.4)
-            after = await self._see_safe()
-            if inventory.safe_open(after) and inventory.stack_left(img, after):
-                moved, tries = moved + 1, 0
-            else:
-                tries += 1
-            img = after
-        print("  couldn't move the stacks down there")
-        return moved, True, img
+    async def _show_room(self, img):
+        """Scroll the open safe down to its end when no empty slot is in view. The game's ctrl+click only looks for one in
+        the part that shows: with that full, it swaps our stack for one of the safe's own, whatever room there is below
+        (2026-12-21: called full at 4.0M with 9 free rows; scrolled down, the same clicks went in). Latest screenshot."""
+        if not inventory.safe_open(img) or not inventory.bag_summary(img)["weed"] or inventory.safe_empty_slot(img):
+            return img
+        x, y = inventory.safe_cell(4, 2)
+        for _ in range(8):  # 30 notches weren't enough for a large nightstand, 60 were
+            await self.call("scroll", x=round(x * self.fx), y=round(y * self.fx), down=10, mode="foreground")
+        await asyncio.sleep(0.4)
+        return await self._see_safe()
 
     async def _see_safe(self):
         """A screenshot of the safe screen without one of the game's notices sliding over its top row."""

@@ -85,37 +85,41 @@ class TestNightstandWithRoom(unittest.TestCase):
                 self.assertEqual(inventory.bag_summary(img)["free"], 43 if k < "03844" else 42, k)
 
     def run_deposit(self, room):
-        """The morning's clicks: 12 stacks, every click only swaps. Below there's room for `room` stacks."""
-        frames = [cv2.imread(SHUFFLE[f"{n:05d}"]) for n in range(3807, 3819)]
-        start = frames[1]
-        hole = start[313:370, 1001:1058].copy()  # an empty slot
+        """The morning's bag of 12 stacks. The game as measured: ctrl+click fills the first empty slot in view; with none in
+        view it swaps, and the stack turns up in the bag's next free slot. `room`: free slots at the end of the safe."""
+        start = cv2.imread(SHUFFLE["03808"])  # 12 stacks, the first slot empty
+        hole = start[313:370, 1001:1058].copy()
+        stack = start[142:199, 944:1001].copy()
 
         class Bot(farm.Bot):
             def __init__(s):
-                s.state, s.clicks, s.drags, s.scrolls, s.fx = start, 0, 0, 0, 1.0
+                s.state, s.clicks, s.scrolls, s.down, s.room, s.fx = start.copy(), 0, 0, False, room, 1.0
                 s.safe_full, s.bag_after = False, None
 
             async def see(s, tag=""):
-                return s.state, {}
+                return s.state.copy(), {}
 
-            def below(s):
-                s.state = s.state.copy()
-                s.state[598:655, 453:510] = hole if s.drags < room else start[313:370, 453:510]
+            def put(s, x, y, what):
+                s.state[y - 28:y + 29, x - 28:x + 29] = what
+
+            def draw(s):
+                for c in range(6):
+                    s.put(*inventory.safe_cell(8, c), hole if s.down and c < s.room else stack)
 
             async def click_at(s, x, y, **kw):
                 s.clicks += 1
-                s.state = frames[1 + s.clicks]
-
-            async def drag_to(s, x0, y0, x1, y1, **kw):
-                s.drags += 1
-                s.state = s.state.copy()
-                s.state[y0 - 28:y0 + 29, x0 - 28:x0 + 29] = hole
-                s.below()
+                free = [t for t in inventory.bag_slots(s.state) if t[4] == "empty"]
+                s.put(x, y, hole)
+                if s.down and s.room:
+                    s.room -= 1
+                    s.draw()
+                else:
+                    s.put(free[0][2], free[0][3], stack)
 
             async def call(s, name, **args):
                 if name == "scroll":
-                    s.scrolls += 1
-                    s.below()
+                    s.scrolls, s.down = s.scrolls + 1, True
+                    s.draw()
                 return None, ""
 
         bot = Bot()
@@ -125,15 +129,17 @@ class TestNightstandWithRoom(unittest.TestCase):
         bot, moved = self.run_deposit(room=50)
         self.assertFalse(bot.safe_full)
         self.assertEqual(bot.bag_after["weed"], [])
-        self.assertEqual(moved, bot.drags)
-        self.assertLessEqual(bot.clicks, 4)
+        self.assertEqual((moved, bot.clicks), (12, 12))
+
+    def test_room_for_some(self):
+        bot, moved = self.run_deposit(room=5)
+        self.assertTrue(bot.safe_full)
+        self.assertEqual((moved, len(bot.bag_after["weed"])), (5, 7))
 
     def test_really_full(self):
         bot, moved = self.run_deposit(room=0)
         self.assertTrue(bot.safe_full)
-        self.assertEqual((moved, bot.drags), (0, 0))
-        self.assertLessEqual(bot.clicks, 4)
-        self.assertGreater(bot.scrolls, 0)
+        self.assertEqual((moved, bot.clicks, len(bot.bag_after["weed"])), (0, 1, 12))
 
 
 if __name__ == "__main__":
