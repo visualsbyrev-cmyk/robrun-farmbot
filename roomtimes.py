@@ -187,6 +187,17 @@ class RoomTimes:
     def _lots(self, parts):
         return [p for p, _ in self.lots(parts)]
 
+    def _planted(self, table_id, t, lots):
+        """When the older lots were planted, going by their bars. If that's about when it was harvested, exactly then: a bar
+        is only good for half a minute."""
+        x, takes = self.tables[table_id], self.grow_time(table_id)
+        out = []
+        for p in lots:
+            at = t - p * takes
+            seen = min(x.harvests[:-1], key=lambda h: abs(h - at), default=None)
+            out.append(seen if seen is not None and p < 1 and abs(seen - at) < 40 else at)
+        return sorted(out)
+
     # ------------------------------------------------------------ what the bot saw
     def which(self, p, facing, t, hint=None):
         """The table of a harvest from building position p looking toward `facing`."""
@@ -316,7 +327,7 @@ class RoomTimes:
             for i, (hi, lo, takes, real) in undo.items():
                 y = self.tables[i]
                 y.hi, y.lo, y.takes, y.real = hi, lo, takes, real
-        x.rest = sorted(t - p * self.grow_time(table_id) for p in lots[1:])
+        x.rest = self._planted(table_id, t, lots[1:])
         x.sure = True
         return True
 
@@ -328,7 +339,7 @@ class RoomTimes:
         if len(lots) > 1 and x.last is None:  # we don't know yet how fast it grows
             x.retry = min(x.retry, t + max(20, (1 - lots[-1]) * BASE))
         elif len(lots) > 1:
-            x.rest = sorted(t - p * self.grow_time(table_id) for p in lots[1:])
+            x.rest = self._planted(table_id, t, lots[1:])
             x.retry = min(x.retry, min(x.rest) + self.grow_time(table_id))
         if lots[-1] < 1:  # whatever we thought: it can't be ripe before the fastest one would be
             x.retry = max(x.retry, t + (1 - lots[-1]) * STEPS[0])

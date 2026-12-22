@@ -2641,7 +2641,9 @@ async def main(a):
                         if due:
                             p, h = bot.last_pos, bot.last_heading
                             here = learned.in_building(p, h)
-                            tid = due[0] if here is None else min(due, key=lambda i: min(basemap.way_length(here[0], q) for q in basemap.stands(i - 1)))
+                            # the one that can be harvested first: a table that's ripe already doesn't wait for one that isn't
+                            tid = due[0] if here is None else min(due, key=lambda i: (
+                                max(sched.due_time(i) - now, min(basemap.way_length(here[0], q) for q in basemap.stands(i - 1)) / 3)))
                             late = now - sched.due_time(tid)
                             print(f"  table {tid} is due{f' ({late:.0f} s ago)' if 5 < late < 86400 else ''}: going there")
                             tb = sched.tables[tid]

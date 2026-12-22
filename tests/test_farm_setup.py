@@ -190,6 +190,15 @@ class TestPicks(unittest.TestCase):
             s.after_harvest(2, now + 631, [0.0, 0.2, 0.5, 0.5, 0.5, 0.9])
             self.assertAlmostEqual(s.due_time(2) - now - 631, 0.1 * s.grow_time(2), delta=5)
 
+    def test_older_bushes_keep_the_exact_time_of_their_harvest(self):
+        """2026-12-22 08:32: four bushes at table 2, ripe 15 s later than their bar had said."""
+        s, now, grow = RoomTimes(), 1_800_000_000.0, 52.98 * M
+        s.plan(same(52.98), now)
+        s.tables[2].harvests = [now - 2550, now - 1200]
+        s.grown(2, now, 0.377, [0.377, 0.81, 0.81, 0.81, 0.81, 0.59])
+        self.assertAlmostEqual(s.tables[2].rest[0], now - 2550, delta=0.1)       # the bar says 2575 s ago
+        self.assertAlmostEqual(s.tables[2].rest[1], now - 0.59 * grow, delta=1)  # no harvest known then
+
     def test_never_due_while_the_bars_say_no(self):
         """2026-12-22 07:18: table 2 was thought to take ten minutes, and its screen was opened every four seconds."""
         s, now = RoomTimes(), 1_800_000_000.0
