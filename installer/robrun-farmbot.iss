@@ -45,6 +45,7 @@ Name: "desktopicon"; Description: "Put a shortcut on the desktop"; GroupDescript
 [InstallDelete]
 ; files an older version had and this one doesn't
 Type: files; Name: "{app}\tests\test_route_recorder.py"
+Type: files; Name: "{app}\templates\tooltip_split.png"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
