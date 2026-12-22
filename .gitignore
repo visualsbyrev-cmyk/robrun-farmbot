@@ -12,6 +12,9 @@ settings.json
 build/
 installer/Output/
 schedule.json
+farm_setup.json
+farm_setup.json.tmp
+ui/room/
 schedule.json.tmp
 tests/fixtures/frames/
 __pycache__/

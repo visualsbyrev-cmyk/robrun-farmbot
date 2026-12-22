@@ -9,6 +9,10 @@ Grow time: 60 min, and each upgrade on a table takes a part off: Fan 12%, Water 
 without, 30.1 with all three). So a table whose time isn't known yet is checked at those times instead of every few
 minutes, and after every Start one table is checked early, in case upgrades were bought in between.
 
+The player can pick each table's upgrades in the app (farmsetup.py): then that time is used from the start (`pick`). The
+bar on the table's own screen still has the last word: a table that really takes another time gets that time (`real`),
+and the player is told.
+
 Times are seconds (time.time()), tables are numbered 1-6.
 """
 import json
@@ -29,7 +33,7 @@ MIN_AGE = 5 * 60          # a harvest sooner than this after the last one was an
 
 
 class T:
-    KEYS = ("harvests", "hi", "lo", "retry", "tries", "blind", "missing", "pose", "takes")
+    KEYS = ("harvests", "hi", "lo", "retry", "tries", "blind", "missing", "pose", "takes", "pick", "since", "real", "guess")
 
     def __init__(self):
         self.harvests = []    # the last ones
@@ -44,6 +48,11 @@ class T:
         self.takes = 0.0      # its grow time, read off the bar on its own screen (0: not read)
         self.read = 0         # that was read in this session (1), or couldn't be (-1, -2: tries)
         self.bar = None       # (time, part) of the last reading: two readings give the grow time by themselves
+        self.pick = 0.0       # its grow time with the upgrades picked in the app (0: none picked)
+        self.since = 0.0      # that was changed at this time: what was planted before says nothing about it
+        self.real = 0.0       # what it really takes, when that's clearly not what was picked
+        self.guess = False    # its last harvest wasn't seen, only worked out with the pick
+        self.told = 0.0       # the player was told so in this session
 
     @property
     def last(self):
@@ -65,9 +74,11 @@ class RoomTimes:
         the possible time just below; unless the table was still growing then."""
         if t.takes:
             return t.takes
-        if not t.hi:
+        hi = min(t.hi[-3:]) if t.hi else None
+        if t.pick and (hi is None or hi > t.pick - 90):
+            return t.pick
+        if hi is None:
             return None
-        hi = min(t.hi[-3:])
         return next((s for s in reversed(STEPS) if t.lo + 5 < s <= hi + 60), None) or hi
 
     @staticmethod
@@ -88,6 +99,39 @@ class RoomTimes:
             lo = max([lo, *(x.lo for x in self.tables.values())])
             return min(self._after(lo) if lo else STEPS[0], LONGEST)
         return min(est if lo < est - 10 else self._after(lo), LONGEST)
+
+    def plan(self, times, now=None):
+        """The player's picks, {table: seconds} (0: nothing picked). A changed one replaces what was measured before."""
+        for i, x in self.tables.items():
+            pick = times.get(i) or 0.0
+            if abs(pick - x.pick) < 1:
+                continue
+            x.since = (now or time.time()) if x.pick else 0.0  # the first pick says how it has been all along
+            x.pick, x.real = pick, 0.0
+            if pick:
+                x.hi, x.lo, x.takes, x.read, x.bar = [], 0.0, 0.0, 0, None
+        if self.probe and self.tables[self.probe].pick:
+            self.probe = None  # no early check needed: we've been told
+
+    def news(self, table_id):
+        """Once a session: a table that doesn't grow as fast as the upgrades picked for it."""
+        x = self.tables.get(table_id)
+        if not x or not x.real or abs(x.real - x.told) < 60:
+            return None
+        x.told = x.real
+        return f"table {table_id} really takes {x.real / 60:.0f} min, not the {x.pick / 60:.0f} you picked"
+
+    def timers(self, now):
+        """For the app: each table's grow time and when it's ready (seconds, 0: now). Not for one that has been ready for
+        long: the bot wasn't there, and the player may well have harvested it."""
+        out = {}
+        for i, x in self.tables.items():
+            if x.last and not x.missing:
+                takes = self.grow_time(i)
+                if now - x.last - takes > 30 * 60:
+                    continue
+                out[i] = {"grow": round(takes), "in": 0 if x.seen else max(0, round(x.last + takes - now)), "real": round(x.real)}
+        return out
 
     # ------------------------------------------------------------ planning
     def due_time(self, table_id):
@@ -138,22 +182,29 @@ class RoomTimes:
         age = t - x.last if x.last else None
         if age is not None and age < 25:
             return  # the same harvest seen twice
+        if x.pick and x.last and (x.guess or x.last < x.since):
+            # Not seen planted, or that was before the upgrades changed: only the next round says how long it takes
+            if x.last < x.since:
+                x.hi, x.lo, x.takes = [], 0.0, 0.0
+            x.read, x.guess, age = 0, False, None
         before = self.grow_time(table_id)
         shown = age is not None and (x.lo > 0 or age < 0.97 * before)  # this harvest says something about its time
         if age is not None and MIN_AGE <= age <= LONGEST:
             if age < 0.9 * before and x.lo < age:
                 # ready much sooner than it used to be: upgrades. The others most likely got them too.
                 for y in self.tables.values():
-                    if y.read != 1 or y is x:
+                    if y is x or (y.read != 1 and not y.pick):
                         y.hi, y.lo, y.takes = [], 0.0, 0.0
             elif x.takes and age < x.takes - 20:
                 x.takes = 0.0
             x.hi = (x.hi + [age])[-6:]
             if x.lo >= age:
                 x.lo = 0.0
+            if x.pick and len(x.hi) > 1 and max(x.hi[-2:]) < x.pick - 90:  # twice, so not one booked on the wrong table
+                x.real = self._own(x)
         if table_id == self.probe and shown:
             self.probe = 0  # it has shown its time: done for this session
-        elif self.probe is None:
+        elif self.probe is None and not x.pick:
             self.probe = table_id
         x.harvests = (x.harvests + [t])[-15:]
         x.retry, x.tries, x.blind, x.missing, x.seen = 0.0, 0, 0, 0.0, 0.0
@@ -181,7 +232,8 @@ class RoomTimes:
         the bar to be exact."""
         out = []
         for i, x in self.tables.items():
-            if x.last and x.read in (0, -1) and not x.missing and 9 * 60 < now - x.last < LONGEST and self.due_time(i) - now > 25 \
+            grown = max(9 * 60, 0.32 * x.pick)  # to check a pick it takes a bit more: a Fan is only 12%
+            if x.last and x.read in (0, -1) and not x.missing and grown < now - x.last < LONGEST and self.due_time(i) - now > 25 \
                     and x.retry <= now:
                 out.append(i)
         return out
@@ -193,6 +245,9 @@ class RoomTimes:
         """Its bar shows how much of it has grown: that gives the time it takes, whatever upgrades it has."""
         x = self.tables[table_id]
         x.seen, x.retry, x.tries, x.blind, x.missing = 0.0, 0.0, 0, 0, 0.0
+        if x.pick:
+            self._grown_as_picked(x, t, part)
+            return
         if x.last is None:  # never harvested by the bot: about when it's ready
             x.retry = t + max(20, (1 - part) * BASE)
             return
@@ -236,6 +291,57 @@ class RoomTimes:
         if table_id == self.probe:
             self.probe = 0
 
+    @staticmethod
+    def _grown_as_picked(x, t, part):
+        """The bar of a table whose upgrades were picked in the app: one look tells when it's ready. If the bar doesn't fit,
+        the pick is wrong or somebody harvested by hand. More looks a few minutes apart show how fast it really grows,
+        and that tells which."""
+        def near(a, b, part):  # the bar is about 1% exact
+            return abs(a / b - 1) <= 0.01 + 0.01 / max(part, 0.02)
+
+        def step(v):
+            s = min(STEPS, key=lambda s: abs(s - v))
+            return s if abs(v / s - 1) < 0.08 else v
+        before, x.bar = x.bar, (t, part)
+        if part >= 1:
+            x.read = 1 if x.last and t - x.last > x.pick - 90 else 0
+            if x.last is None:
+                x.harvests, x.guess = [t - x.pick], True
+            x.seen = t
+            return
+        if x.last is None or t - x.last > LONGEST:  # not seen growing before: the pick gives when it was planted
+            x.harvests, x.guess = (x.harvests + [t - part * x.pick])[-15:], True
+            x.retry = t + min(0.12, 1 - part) * x.pick  # then once more, to be sure of the pick
+            return
+        age = t - x.last
+        one = age / min(part + 0.005, 1) if part > 0 else 1e9
+        if near(one, x.pick, part) and not x.guess:
+            if part < 0.25:  # too early to be sure
+                x.bar = before or x.bar
+                return
+            x.takes, x.read, x.lo, x.real = x.pick, 1, 0.0, 0.0
+            return
+        if part < 0.05 and age > MIN_AGE:  # it was harvested just now, only booked on another table
+            x.harvests, x.read = (x.harvests + [t - part * x.pick])[-15:], 1
+            return
+        more = part - before[1] if before else 0
+        two = (t - before[0]) / more if more > 0.05 else 0  # how long it takes, going by how fast the bar moves
+        if not two or (not x.guess and near(two, one, more) and near(two, x.pick, more) and more < 0.2 and part < 0.85):
+            x.bar = before if more > 0 else x.bar  # can't tell yet
+            x.read = 0
+            x.retry = t + min(5 * 60, max(20, (1 - part) * min(one, x.pick)))
+            return
+        if near(two, one, more) and not x.guess:
+            takes = step(one)
+        else:  # harvested by hand, or never seen planted
+            takes = x.pick if near(two, x.pick, more) else step(two)
+            if not 20 * 60 < takes < LONGEST:
+                takes = x.pick
+            planted = t - part * takes
+            x.harvests, x.guess = (x.harvests[:-1] if planted - x.last < MIN_AGE else x.harvests) + [planted], True
+        x.takes, x.read, x.lo = takes, 1, 0.0
+        x.real = takes if abs(takes / x.pick - 1) > 0.03 and x.last >= x.since else 0.0
+
     def neighbours_bar(self, table_id, t, part):
         """The table whose bar this most likely is, when it doesn't fit `table_id`: one that was harvested just when
         this one would have been planted, while `table_id` itself was last harvested at another time. Else None.
@@ -259,6 +365,8 @@ class RoomTimes:
             x.lo = max(x.lo, age)
             if x.takes and x.takes < age + 30:
                 x.takes = age + 30
+            if x.real and x.real < age - 90:
+                x.real = 0.0  # it was that fast only once
             x.hi = [h for h in x.hi if h > age - 90]  # it takes longer now (a new wipe, without the upgrades)
             x.retry = 0.0  # grow_time() knows when to look next
         else:

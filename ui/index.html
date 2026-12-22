@@ -83,7 +83,8 @@ kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 
 
 /* ---------------- layout */
 main{flex:1;min-height:0;padding:12px}
-section[hidden]{display:none!important}
+[hidden]{display:none!important}
+.islive .rtot,.islive .room,.islive .hint{display:none!important}
 .dash{height:100%;display:grid;grid-template-columns:350px minmax(0,1fr) 310px;grid-template-rows:minmax(0,1fr);gap:12px}
 .col{display:flex;flex-direction:column;gap:12px;min-height:0}
 .plate{background:var(--plate);border:1px solid var(--line);border-radius:var(--gr);padding:12px 14px;
@@ -143,6 +144,75 @@ ol.steps b{font-weight:700}
 .money img{height:26px;display:none}
 .safe .right{text-align:right}
 .safe .right b{display:block;font:700 18px/1.1 var(--body);letter-spacing:-.02em;margin-top:5px}
+
+/* grow room: the six tables, and the panel to say what's on them (pictures in ui/room, laid over each other) */
+.seg{display:inline-flex;gap:2px;padding:2px;border-radius:99px;background:rgba(0,0,0,.28);border:1px solid var(--line)}
+.seg button{min-height:24px;border:0;background:transparent;color:var(--mut);padding:0 11px;font-size:12px}
+.seg button:hover:not(:disabled){background:rgba(255,255,255,.07);color:var(--ink)}
+.seg button[aria-pressed=true]{background:rgba(255,255,255,.14);color:var(--ink)}
+.rtot{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;gap:4px 14px;padding:2px 2px 4px}
+.rtot span{display:grid;gap:5px}
+.rtot b{font:700 19px/1 var(--body);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.rtot b small{font-size:12px;color:var(--mut);font-weight:600;letter-spacing:0}
+.rtot .m b{color:var(--good)}
+.room{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:8px}
+.tbl{position:relative;min-height:0;padding:0;border-radius:12px;overflow:hidden;display:block;border:1px solid var(--line);
+  background:radial-gradient(75% 60% at 50% 34%,rgba(143,126,214,.26),transparent 72%),linear-gradient(#1f1c29,#15131b)}
+.tbl:hover:not(:disabled){border-color:rgba(255,255,255,.24);background:radial-gradient(75% 60% at 50% 34%,rgba(160,142,235,.36),transparent 72%),linear-gradient(#232030,#17151e)}
+.tbl.sel{border-color:var(--lime);box-shadow:0 0 0 1px var(--lime),0 0 18px rgba(255,197,49,.16)}
+.art{position:absolute;inset:0 0 16px;pointer-events:none}
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.art .uv{position:absolute;left:8%;right:8%;top:16%;height:52%;mix-blend-mode:screen;
+  background:radial-gradient(58% 62% at 50% 26%,rgba(178,74,255,.62),rgba(150,60,255,.22) 55%,transparent 78%)}
+.art img.lamp{filter:drop-shadow(0 5px 7px rgba(176,75,255,.95))}
+.art .dots{position:absolute;inset:26% 18%;display:none;grid-template-columns:repeat(3,1fr);gap:10px;place-items:center}
+.art .dots i{width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14)}
+.dots .uncommon{background:#79b83b!important}.dots .epic{background:#b14fa3!important}.dots .legendary{background:#d9a62b!important}
+.noart .art img{display:none}.noart .art .dots{display:grid}
+.tbl .n{position:absolute;top:7px;left:7px;min-width:20px;height:20px;border-radius:99px;display:grid;place-items:center;font:700 11px/1 var(--body);background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.12)}
+.tbl.sel .n{background:var(--lime);color:var(--limeink);border-color:var(--lime)}
+.tbl .odd{position:absolute;top:7px;right:7px;height:20px;padding:0 7px;border-radius:99px;display:grid;place-items:center;font:700 11px/1 var(--body);background:var(--orange);color:var(--limeink)}
+.tbl .foot{position:absolute;left:8px;right:8px;bottom:8px;display:grid;gap:5px;justify-items:start}
+.tbl .when{font:700 12px/1 var(--body);padding:4px 9px;border-radius:99px;background:rgba(0,0,0,.62);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl .when.rdy{background:var(--good);color:#0d2317}
+.tbl .when.dimmed{color:var(--mut);font-weight:600}
+.tbl .grow{width:100%;height:4px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden}
+.tbl .grow i{display:block;height:100%;border-radius:99px;background:var(--lime)}
+.tbl .grow i.full{background:var(--good)}
+.hint{margin:0;padding:8px 11px;border-radius:10px;background:rgba(255,197,49,.09);border:1px solid rgba(255,197,49,.25);font-size:12.5px;line-height:1.35}
+
+.setupP{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto}
+.setupP .seg{display:flex}.setupP .seg button{flex:1}
+.where{display:grid;grid-template-columns:106px 1fr;gap:12px;align-items:center}
+.where svg{width:106px;height:92px;display:block}
+.where rect.t{fill:rgba(255,255,255,.1);stroke:rgba(255,255,255,.2);cursor:pointer}
+.where rect.t:hover{fill:rgba(255,255,255,.2)}
+.where rect.t.sel{fill:var(--lime);stroke:var(--lime)}
+.where text{font:700 8px var(--body);fill:var(--ink);text-anchor:middle;pointer-events:none}
+.where text.sel{fill:var(--limeink)}.where text.c{font-weight:600;font-size:6.6px;fill:var(--mut)}
+.pots{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.pot{min-height:0;height:43px;padding:0;border-radius:10px;display:grid;place-items:center;color:var(--mut);font-size:16px;font-weight:500;overflow:hidden}
+.pot img{height:41px;margin-top:-1px}
+.pot.uncommon,.kind.uncommon{background:rgba(112,186,60,.18);border-color:rgba(112,186,60,.42)}
+.pot.epic,.kind.epic{background:rgba(197,107,232,.18);border-color:rgba(197,107,232,.42)}
+.pot.legendary,.kind.legendary{background:rgba(255,197,49,.16);border-color:rgba(255,197,49,.4)}
+.kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.kind{height:90px;min-height:0;padding:4px 2px 8px;border-radius:12px;display:grid;justify-items:center;align-content:end;gap:3px;font-size:12px}
+.kind img{height:62px}
+.kind:hover:not(:disabled){filter:brightness(1.25)}
+.ups{display:grid}
+.up{display:grid;grid-template-columns:34px 1fr auto auto;gap:9px;align-items:center;min-height:0;height:42px;padding:0 2px;border:0;border-radius:0;background:none;text-align:left;font-size:13px}
+.up+.up{border-top:1px solid var(--line)}
+.up:hover:not(:disabled){background:rgba(255,255,255,.04)}
+.up img{width:34px;height:34px;object-fit:contain}
+.up small{color:var(--mut);font-size:12px;font-weight:600}
+.up em{font-style:normal;display:block;font-size:11.5px;font-weight:400;color:var(--mut);margin-top:3px}
+.sw{width:36px;height:20px;border-radius:99px;background:rgba(255,255,255,.16);position:relative;transition:background .15s}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
+.up[aria-checked=true] .sw{background:var(--lime)}
+.up[aria-checked=true] .sw::after{transform:translateX(16px)}
+.noart .up img,.noart .kind img{visibility:hidden}
+.oddP{border-left:2px solid var(--orange);background:rgba(255,179,92,.09);border-radius:0 10px 10px 0;padding:8px 10px;font-size:12.5px;display:grid;gap:7px;justify-items:start}
 
 /* activity */
 .actP{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
@@ -258,9 +328,12 @@ ol.steps b{font-weight:700}
     </div>
 
     <div class="col">
-      <div class="plate liveP">
-        <div class="lrow"><span class="sect">Live view</span><span class="cap">what the bot sees</span></div>
-        <div class="view"><span class="empty" id="viewEmpty">Shows up once the bot is running.</span><img id="frame" alt=""><span class="chip gr live" id="live">● Live</span></div>
+      <div class="plate liveP" id="mid">
+        <div class="lrow"><span class="sect">Grow room</span><span class="seg" id="views"><button type="button" data-view="tables" aria-pressed="true">Tables</button><button type="button" data-view="live" aria-pressed="false">Live view</button></span></div>
+        <div class="rtot" id="rTot"></div>
+        <p class="hint" id="rHint" hidden><b>Click a table to say what's on it</b>: your bushes and upgrades. The bot then knows your grow time from the start.</p>
+        <div class="room" id="room"></div>
+        <div class="view" id="liveV" hidden><span class="empty" id="viewEmpty">Shows up once the bot is running.</span><img id="frame" alt=""><span class="chip gr live" id="live">● Live</span></div>
       </div>
       <div class="plate safe">
         <span class="cap">Large safe</span><span class="cap right" id="safeSeen">not opened yet</span>
@@ -270,7 +343,16 @@ ol.steps b{font-weight:700}
     </div>
 
     <div class="col">
-      <div class="plate actP">
+      <div class="plate setupP" id="setup" hidden>
+        <div class="lrow"><span class="sect">Table <span id="suN">1</span></span><span class="btnrow" style="margin:0"><button type="button" id="suUndo" style="min-height:26px;font-size:12px" disabled>Undo</button><button type="button" class="ic" id="suX" title="Done" aria-label="Done"><svg viewBox="0 0 24 24"><path fill="currentColor" d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg></button></span></div>
+        <div class="oddP" id="suOdd" hidden><span id="suOddT"></span><button type="button" id="suFix" style="min-height:26px;font-size:12px"></button></div>
+        <div class="where"><svg viewBox="0 0 106 92" id="suMap" role="group" aria-label="Your grow room from above"></svg><div class="pots" id="suPots"></div></div>
+        <div class="seg" id="suAll"><button type="button" data-all="1" aria-pressed="true">All 6 tables</button><button type="button" data-all="" aria-pressed="false">Only this one</button></div>
+        <div class="kinds" id="suKinds"></div>
+        <div class="ups" id="suUps"></div>
+        <button type="button" class="lime" id="suDone">Done</button>
+      </div>
+      <div class="plate actP" id="actP">
         <div class="lrow"><span class="sect">Activity</span><span class="btnrow" style="margin:0"><button type="button" id="bReport">Send report</button><button type="button" id="bLog">Full log</button></span></div>
         <ul class="feed" id="feed"><li class="none">Nothing yet.</li></ul>
       </div>
@@ -321,7 +403,7 @@ ol.steps b{font-weight:700}
     </div>
     <div class="plate">
       <span class="sect">Something not right?</span>
-      <p class="sub" style="margin:4px 0 12px"><b>It can't find your safe or nightstand:</b> stop the bot, stand right in front of it so its prompt shows, and press Show it. <b>It walks to the wrong places:</b> forget the base, stand in your grow room and press Start.</p>
+      <p class="sub" style="margin:4px 0 12px"><b>It can't find your safe or nightstand:</b> stop the bot, stand right in front of it so its prompt shows, and press Show it. <b>It walks to the wrong places, or you moved:</b> forget the base, stand in your grow room and press Start. New bushes or upgrades? Just change them on the Farm page.</p>
       <div class="btnrow">
         <button type="button" id="bTeach">Show it my storage</button>
         <button type="button" class="warn" id="bForget">Forget my base</button>
@@ -367,7 +449,7 @@ const api = (path, body) => fetch(path, {
   headers: { "X-App-Token": TOKEN, "Content-Type": "application/json" },
   body: body === undefined ? undefined : JSON.stringify(body),
 }).then(r => r.json());
-const HARVEST_VALUE = 50000;
+const HARVEST_VALUE = 72000;  // a table of six Uncommon bushes
 const win = () => (window.pywebview && window.pywebview.api) || null;  // window controls (pywebview)
 
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
@@ -528,7 +610,7 @@ function render(s) {
   $("vD").textContent = s.deposits; pop("d", "tD", s.deposits);
   $("vB").innerHTML = s.bag_free == null ? "–" : `${s.bag_free}<small> / ${s.bag_size}</small>`;
   $("vT").textContent = fmtTime(s.uptime);
-  $("earned").textContent = money(s.harvests * HARVEST_VALUE);
+  last.harvests_n = s.harvests; takeRoom(s.farm);
 
   $("bStart").disabled = running; $("bDeposit").disabled = running;
   $("bPause").disabled = !running || st === "starting"; $("bStop").disabled = !running;
@@ -573,6 +655,120 @@ function render(s) {
   $("verNote").textContent = U.state === "downloading" ? "Downloading the update…" : U.state === "installing" ? "Installing the update…"
     : U.error ? U.error : U.available ? `Version ${U.latest} is available.` : U.latest ? "You're up to date." : "";
 }
+
+// ---------------------------------------------------------------- grow room: what's on the six tables
+const KINDS = { uncommon: ["Uncommon", 4000], epic: ["Epic", 6000], legendary: ["Legendary", 8000] };  // $ a bag
+const UPS = { fan: ["Fan", 12], pump: ["Water Pump", 14], lamp: ["UV Lamp", 24] };  // % off the grow time
+const GROW_BASE = 60.2 * 60, BAGS = 3, IDS = ["1", "2", "3", "4", "5", "6"];  // 2 to 4 bags a bush
+const TANK_BAGS = 0.75;  // Reservoir: half the bushes give 1 or 2 more
+const R = { farm: null, sel: null, all: true, undo: [], sending: 0, at: 0, sig: "" };
+const copy = o => JSON.parse(JSON.stringify(o));
+const full = t => t.pots.filter(Boolean).length;
+const said = t => full(t) > 0 || Object.keys(UPS).some(u => t[u]);
+const growS = t => GROW_BASE * (1 - Object.keys(UPS).reduce((a, u) => a + (t[u] ? UPS[u][1] : 0), 0) / 100);
+const tableWorth = t => t.pots.reduce((a, k) => a + (k ? KINDS[k][1] : 0), 0) * (BAGS + (R.farm.reservoir ? TANK_BAGS : 0));
+const mins = s => s >= 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`;
+const short = n => n >= 1e6 ? `$${(n / 1e6).toFixed(2).replace(/0$/, "")}M` : `$${Math.round(n / 1000)}k`;
+const pic = (n, c = "") => `<img src="/room/${n}.webp" alt="" class="${c}" draggable="false" onerror="again(this)">`;
+function again(i) { if (!i.dataset.again) { i.dataset.again = 1; setTimeout(() => i.src += "?2", 400); } else i.style.visibility = "hidden"; }
+fetch("/room/table.webp").then(r => { if (!r.ok) document.body.classList.add("noart"); }).catch(() => 0);  // a copy without the pictures: coloured dots
+function timer(id) {  // {in, grow, real, fix} counted on since the last answer from the app
+  const v = R.farm.timers[id];
+  return v ? { ...v, in: Math.max(0, v.in - (Date.now() - R.at) / 1000) } : null;
+}
+function art(t, ripe) {  // back to front, as they stand
+  const plant = n => t.pots[n - 1] ? pic(`${t.pots[n - 1]}${ripe ? "_ripe" : ""}_${n}`) : "";
+  return (t.fan ? pic("fan") : "") + pic(full(t) === 6 ? "table_full" : "table") + [4, 5, 6].map(plant).join("")
+    + (t.pump ? pic("pump") : "") + [1, 2, 3].map(plant).join("") + (t.lamp ? `<span class="uv"></span>` + pic("lamp", "lamp") : "")
+    + `<span class="dots">${[4, 5, 6, 1, 2, 3].map(n => `<i class="${t.pots[n - 1] || ""}"></i>`).join("")}</span>`;
+}
+function drawRoom() {
+  if (!R.farm) return;
+  const T = R.farm.tables, any = IDS.some(i => said(T[i]));
+  const look = IDS.map(i => { const v = timer(i); return [T[i], !v || v.in <= 0]; });
+  const sig = JSON.stringify([look, R.sel]);
+  if (sig !== R.sig) {  // the pictures only when something changed
+    R.sig = sig;
+    $("room").innerHTML = IDS.map((id, k) => `<button type="button" class="tbl${id === R.sel ? " sel" : ""}" data-t="${id}" aria-label="Table ${id}">`
+      + `<span class="art">${art(...look[k])}</span><span class="n">${id}</span><span class="odd" hidden>!</span>`
+      + `<span class="foot"><span class="when"></span><span class="grow"><i></i></span></span></button>`).join("");
+    $("room").querySelectorAll(".tbl").forEach(b => b.onclick = () => pick(b.dataset.t));
+  }
+  $("room").querySelectorAll(".tbl").forEach(b => {
+    const t = T[b.dataset.t], v = timer(b.dataset.t), w = b.querySelector(".when"), g = b.querySelector(".grow"), odd = v && v.real > 0;
+    w.className = "when" + (v ? v.in <= 0 ? " rdy" : "" : " dimmed");
+    w.textContent = v ? v.in <= 0 ? "Ready" : mins(v.in) : said(t) ? `Grows in ${mins(growS(t))}` : "Set up";
+    g.style.visibility = v ? "visible" : "hidden";
+    if (v) { g.firstChild.style.width = `${Math.min(100, 100 - 100 * v.in / v.grow)}%`; g.firstChild.className = v.in <= 0 ? "full" : ""; }
+    b.querySelector(".odd").hidden = !odd;
+    b.title = odd ? `Really grows in ${mins(v.real)}, not ${mins(growS(t))}. Click to fix its upgrades.` : "";
+  });
+  const plants = IDS.reduce((a, i) => a + full(T[i]), 0), real = i => { const v = timer(i); return v && v.real ? v.real : growS(T[i]); };
+  const times = IDS.filter(i => said(T[i])).map(i => Math.round(real(i) / 60)), lo = Math.min(...times), hi = Math.max(...times);
+  const round = IDS.reduce((a, i) => a + tableWorth(T[i]), 0), hour = IDS.reduce((a, i) => a + tableWorth(T[i]) * 3600 / real(i), 0);
+  const cell = (c, v, k = "") => `<span class="${k}"><span class="cap">${c}</span><b>${v}</b></span>`;
+  $("rTot").innerHTML = cell("Bushes", `${plants}<small> / 36</small>`) + cell("Grow time", times.length ? `${lo === hi ? lo : lo + "–" + hi}<small> min</small>` : "–")
+    + cell("One round", plants ? `~${short(round)}` : "–", "m") + cell("Per hour", plants ? `~${short(hour)}` : "–", "m");
+  $("rTot").hidden = !any; $("rTot").style.display = any ? "" : "none"; $("rHint").hidden = any;
+  $("earned").textContent = money(last.harvests_n ? Math.round(last.harvests_n * (plants ? round / IDS.filter(i => full(T[i])).length : HARVEST_VALUE) / 1000) * 1000 : 0);
+}
+function drawSetup() {
+  $("setup").hidden = !R.sel; $("actP").hidden = !!R.sel;
+  if (!R.sel) return;
+  const t = R.farm.tables[R.sel], v = timer(R.sel);
+  $("suN").textContent = R.sel; $("suUndo").disabled = !R.undo.length;
+  const spot = { 1: [30, 14], 2: [56, 14], 3: [30, 39], 4: [56, 39], 5: [30, 64], 6: [56, 64] };  // as basemap.py: storage left, stairs right
+  $("suMap").innerHTML = `<rect x="1" y="1" width="104" height="90" rx="8" fill="rgba(0,0,0,.25)" stroke="rgba(255,255,255,.14)"/>`
+    + `<rect x="4" y="33" width="9" height="24" rx="2" fill="rgba(255,255,255,.14)"/><text class="c" transform="translate(20.5 45) rotate(-90)">storage</text>`
+    + `<path d="M91 50v37M94 54h9M94 60h9M94 66h9M94 72h9M94 78h9" stroke="rgba(255,255,255,.28)" fill="none"/><text class="c" x="93" y="45">stairs</text>`
+    + IDS.map(i => `<rect class="t${i === R.sel ? " sel" : ""}" data-t="${i}" x="${spot[i][0]}" y="${spot[i][1]}" width="24" height="13" rx="3"/><text class="${i === R.sel ? "sel" : ""}" x="${spot[i][0] + 12}" y="${spot[i][1] + 9.4}">${i}</text>`).join("");
+  $("suMap").querySelectorAll("rect.t").forEach(r => r.onclick = () => pick(r.dataset.t, true));
+  $("suPots").innerHTML = [4, 5, 6, 1, 2, 3].map(n => { const k = t.pots[n - 1]; return `<button type="button" class="pot ${k || ""}" data-n="${n}" title="${k ? KINDS[k][0] : "Empty"}: click to change just this pot">${k ? pic("i_" + k) : "+"}</button>`; }).join("");
+  $("suPots").querySelectorAll(".pot").forEach(b => b.onclick = () => change(f => {
+    const o = [null, ...Object.keys(KINDS)], p = f.tables[R.sel].pots, n = b.dataset.n - 1; p[n] = o[(o.indexOf(p[n]) + 1) % o.length];
+  }));
+  $("suAll").querySelectorAll("button").forEach(b => { b.setAttribute("aria-pressed", !!b.dataset.all === R.all); b.onclick = () => { R.all = !!b.dataset.all; drawSetup(); }; });
+  const mine = f => R.all ? IDS.map(i => f.tables[i]) : [f.tables[R.sel]];
+  $("suKinds").innerHTML = Object.entries(KINDS).map(([k, [n]]) => `<button type="button" class="kind ${k}" data-k="${k}" title="Fill ${R.all ? "all six tables" : "this table"} with ${n} bushes">${pic("i_" + k)}${n}</button>`).join("");
+  $("suKinds").querySelectorAll(".kind").forEach(b => b.onclick = () => change(f => mine(f).forEach(x => x.pots = Array(6).fill(b.dataset.k))));
+  const sw = (id, img, n, note, right, on) => `<button type="button" class="up" role="switch" data-u="${id}" aria-checked="${on}">${pic("i_" + img)}<span>${n}${note ? `<em>${note}</em>` : ""}</span><small>${right}</small><span class="sw"></span></button>`;
+  $("suUps").innerHTML = Object.entries(UPS).map(([u, [n, off]]) => sw(u, u, n, "", `−${off}% time`, t[u])).join("")
+    + sw("tank", "tank", "Reservoir", "more bags, for the whole room", "", R.farm.reservoir);
+  $("suUps").querySelectorAll(".up").forEach(b => b.onclick = () => change(f => {
+    const u = b.dataset.u, on = b.getAttribute("aria-checked") !== "true";
+    if (u === "tank") f.reservoir = on; else mine(f).forEach(x => x[u] = on);
+  }));
+  const odd = v && v.real > 0;
+  $("suOdd").hidden = !odd;
+  if (odd) {
+    const names = v.fix.map(u => UPS[u][0]).join(" + ") || "no upgrades";
+    $("suOddT").innerHTML = `This table really grows in <b>${mins(v.real)}</b>, not ${mins(growS(t))}. The bot already goes by the real time.`;
+    $("suFix").textContent = `Set it to ${names}`;
+    $("suFix").onclick = () => change(f => Object.keys(UPS).forEach(u => f.tables[R.sel][u] = v.fix.includes(u)));
+  }
+}
+function pick(id, stay) { R.sel = id === R.sel && !stay ? null : id; drawRoom(); drawSetup(); }
+function change(how) {
+  R.undo = [...R.undo.slice(-19), copy({ tables: R.farm.tables, reservoir: R.farm.reservoir })];
+  how(R.farm); sendRoom();
+}
+async function sendRoom() {  // saved at once; a running bot goes by it from then on
+  R.sending++; drawRoom(); drawSetup();
+  let r = null;
+  try { r = await api("/api/farm", { tables: R.farm.tables, reservoir: R.farm.reservoir }); } catch { }
+  R.sending--;
+  if (!r || !r.ok) toast(r ? r.msg : "Couldn't save your tables", true);
+  else if (!R.sending) takeRoom(r.farm);
+}
+function takeRoom(f) { if (R.sending) return; R.farm = f; R.at = Date.now(); drawRoom(); drawSetup(); }
+$("suX").onclick = $("suDone").onclick = () => { R.sel = null; drawRoom(); drawSetup(); };
+$("suUndo").onclick = () => { const u = R.undo.pop(); if (u) { Object.assign(R.farm, u); sendRoom(); } };
+$("views").querySelectorAll("button").forEach(b => b.onclick = () => {
+  const live = b.dataset.view === "live";
+  $("views").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  $("liveV").hidden = !live; $("mid").classList.toggle("islive", live);
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && R.sel && !document.querySelector(".back.show")) $("suDone").onclick(); });
 
 async function poll() {
   try { const s = await api("/api/status"); last.state = s.state; render(s); }
@@ -656,7 +852,7 @@ $("bTry").onclick = async () => {
   go("/api/route_try", "Going to your house safes");
 };
 $("bForget").onclick = async () => {
-  if (!await ask("Forget your base?", "The bot forgets your <b>tables and their timing</b>, your <b>safe</b> and the <b>way to your other safes</b>, and learns them again at your new base. Your settings stay.", "Forget it")) return;
+  if (!await ask("Forget your base?", "The bot forgets your <b>tables and their timing</b>, your <b>safe</b> and the <b>way to your other safes</b>, and learns them again at your new base. Your settings and the bushes and upgrades on the Farm page stay.", "Forget it")) return;
   const r = await api("/api/forget_base", {}); toast(r.ok ? "Base forgotten" : r.msg, !r.ok);
 };
 $("bLog").onclick = async () => {

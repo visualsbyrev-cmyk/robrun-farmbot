@@ -24,6 +24,7 @@ import minimap
 import prompt
 import runfiles
 import basemap
+import farmsetup
 import roomtimes
 import schedule
 import spots
@@ -2378,6 +2379,13 @@ def clean_runs(log_dir):
         print("couldn't clean up old runs:", e)
 
 
+def tell_news(sched, tid):
+    """A table that doesn't grow as fast as the upgrades picked for it in the app: say so (once a session)."""
+    news = sched.news(tid)
+    if news:
+        print("  " + news)
+
+
 def on_stop():
     """F8 or Stop: let go of W at once, instead of when WindowPilot's hold is over."""
     if BOT and BOT.hands:
@@ -2481,6 +2489,8 @@ async def main(a):
                 # opposite facing" is the table across the aisle, not a misread
                 if room:
                     sched = roomtimes.RoomTimes.load(SCHED_PATH, learned.in_building)
+                    picks = farmsetup.Watch()  # the bushes and upgrades picked on the app's Farm page
+                    sched.plan(picks.changed())
                     known = sum(1 for t in sched.tables.values() if t.harvests)
                     print(f"  tables: 6 places, harvested at {known} of them before, grow time ~{sched.grow_time() / 60:.0f} min")
                 else:
@@ -2497,6 +2507,11 @@ async def main(a):
                 last_scan = 0.0  # last full look-around
                 target = None    # schedule spot we walked to (passed to register_harvest)
                 while harvests < a.max_harvests:
+                    changed = picks.changed() if room else None
+                    if changed is not None:
+                        sched.plan(changed)
+                        sched.save(SCHED_PATH)
+                        print(f"  the tables were changed in the app: next one due in ~{sched.seconds_until_next(time.time()) / 60:.0f} min")
                     _, d = await bot.see("_check")
                     now = time.time()
                     print(f"[{time.strftime('%H:%M:%S')}] {fmt(d)}")
@@ -2526,6 +2541,7 @@ async def main(a):
                             tid = target if at is None else sched.which(*at, now, hint=target)
                             if tid:
                                 sched.harvested(tid, now, *(at or ()))
+                                tell_news(sched, tid)
                         else:
                             tid = sched.register_harvest(pos, hd, now, table_id=target) if pos is not None else None
                         target = None
@@ -2595,6 +2611,7 @@ async def main(a):
                                     continue
                                 if grown is not None:
                                     sched.grown(tid, time.time(), grown)
+                                    tell_news(sched, tid)
                                     soon = sched.due_time(tid) - time.time()
                                     if soon < 75 and await bot.wait_ripe(soon + 15):  # nearly there: stay, menu up
                                         target = tid
@@ -2656,6 +2673,7 @@ async def main(a):
                                 sched.grown(tid, time.time(), grown)
                                 print(f"  table {tid}: {100 * grown:.0f}% grown, takes {sched.grow_time(tid) / 60:.1f} min, "
                                       f"ready in {max(0, sched.due_time(tid) - time.time()) / 60:.1f} min")
+                                tell_news(sched, tid)
                                 sched.save(SCHED_PATH)
                             continue
                         nxt = sched.next_table()

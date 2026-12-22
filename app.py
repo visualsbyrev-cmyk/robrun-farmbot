@@ -239,6 +239,7 @@ FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest f
     (r"deposited \((\d+) clicks\)", lambda m: "Deposited the weed into the safe", "good"),
     (r"weed stacks still in bag: ([1-9]\d*)", lambda m: f"{m[1]} stacks didn't fit in the safe", "warn"),
     (r"learned: (.+)", lambda m: "Learned: " + m[1], "good"),
+    (r"table (\d) really takes (\d+) min, not the (\d+)", lambda m: f"Table {m[1]} grows in {m[2]} min, not {m[3]}: check its upgrades", "warn"),
     (r"nothing ready: waiting .* \(ready in ([\d.]+) min\)", lambda m: f"Waiting, the next table is ready in {float(m[1]):.0f} min", "idle"),
     (r"table (\d): (\d+)% grown, .*ready in ([\d.]+) min", lambda m: f"Table {m[1]} is {m[2]}% grown, ready in {float(m[3]):.0f} min", "info"),
     (r"storage: found the (.+) by itself", lambda m: f"Found your {m[1]}", "good"),
@@ -356,7 +357,7 @@ def status():
         if running and BOT.started and time.time() - BOT.started > 900 else None,
         "safe_seen": taken_at(safe_frames[-1]) if safe_frames else None,
         "learned": lrn,
-        "settings": load_settings(), "defaults": DEFAULTS,
+        "settings": load_settings(), "defaults": DEFAULTS, "farm": farm_info(),
         "update": {k: UPDATE[k] for k in ("current", "latest", "available", "notes", "page", "state",
                                           "error", "installed")},
     }
@@ -391,6 +392,24 @@ def table_count():
         return None
 
 
+def farm_info():
+    """The Farm page's tables: what the player picked, and each one's timer. `fix`: the upgrades it most likely has,
+    for a table that turned out to grow slower or faster than picked."""
+    import farmsetup
+    setup, timers = farmsetup.load(), {}
+    try:
+        import roomtimes
+        rt = roomtimes.saved_by_room(os.path.join(HERE, "schedule.json"))
+        if rt:
+            rt.plan(farmsetup.times(setup))
+            timers = rt.timers(time.time())
+            for v in timers.values():
+                v["fix"] = farmsetup.upgrades_for(v["real"]) if v["real"] else None
+    except Exception:
+        pass
+    return {**setup, "timers": timers}
+
+
 def schedule_info():
     """What the bot's timetable knows (schedule.json): spots, grow time, when the next one is due."""
     try:
@@ -399,6 +418,8 @@ def schedule_info():
         now = time.time()
         rt = roomtimes.saved_by_room(os.path.join(HERE, "schedule.json"))
         if rt:
+            import farmsetup
+            rt.plan(farmsetup.times())
             mine = [i for i, t in rt.tables.items() if t.harvests]
             if not mine:
                 return None
@@ -731,14 +752,14 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def send(self, code, body, ctype="application/json"):
+    def send(self, code, body, ctype="application/json", keep=False):
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode()
         elif isinstance(body, str):
             body = body.encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "max-age=3600" if keep else "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -762,6 +783,11 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/fonts/") and re.fullmatch(r"/fonts/[\w.-]+\.woff2", p):
             try:
                 return self.send(200, open(os.path.join(HERE, "ui", "fonts", p[7:]), "rb").read(), "font/woff2")
+            except OSError:
+                return self.send(404, {})
+        if p.startswith("/room/") and re.fullmatch(r"/room/\w+\.webp", p):
+            try:
+                return self.send(200, open(os.path.join(HERE, "ui", "room", p[6:]), "rb").read(), "image/webp", keep=True)
             except OSError:
                 return self.send(404, {})
         if p == "/icon.png":
@@ -838,6 +864,13 @@ class H(BaseHTTPRequestHandler):
             saved = save_settings(data)
             OVERLAY.sync()
             return self.send(200, {"ok": True, "settings": saved})
+        if p == "/api/farm":  # the bushes and upgrades on the Farm page; a running bot picks it up by itself
+            import farmsetup
+            try:
+                farmsetup.save(data)
+            except OSError as e:
+                return self.send(200, {"ok": False, "msg": f"Couldn't save your tables: {e}"})
+            return self.send(200, {"ok": True, "farm": farm_info()})
         if p == "/api/reset_settings":  # timing/behaviour back to defaults; the keybinds stay the player's
             cur = load_settings()
             json.dump({**DEFAULTS, **{k: v for k, v in cur.items() if k.startswith("key")}},
@@ -974,6 +1007,7 @@ def main():
         pass
     # On Windows a stale app can otherwise serve requests from the same port.
     ThreadingHTTPServer.allow_reuse_address = False
+    ThreadingHTTPServer.request_queue_size = 64  # the Farm page asks for a few dozen pictures at once
     srv = None
     for port in (47840, 47841, 47842, 0):
         try:

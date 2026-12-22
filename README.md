@@ -168,13 +168,18 @@ Double-click **ROB RUN Farm Bot** on your desktop (or `Open App.bat`). In the ap
 
 - **Start farming / Pause / Stop / Deposit now**
 - **Status**: what the bot is doing, harvests, deposits, free bag slots, running time
-- **Live view**: the bot's latest screenshot, every 2 seconds (Farm tab, next to Activity)
+- **Grow room**: your six tables with their timers. Click one to say what's on it: its bushes (Uncommon, Epic,
+  Legendary) and its Fan, Water Pump and UV Lamp, for all six tables at once or just that one. The bot then knows each
+  table's grow time from the first look. Forgot one, or picked wrong? It reads the real time off the table's own screen,
+  goes by that, and marks the table with a **!**. Saved in `farm_setup.json`
+- **Live view**: the bot's latest screenshot, every 2 seconds (Farm tab, the switch above the tables)
 - **Activity**: harvests, deposits, safe trips and problems, in plain words (**Full log** for everything,
   **Send report** when something went wrong)
 - **Large safe**: the safe's $ value from the last time the bot had it open (read with Windows' built-in OCR)
 - **Settings**: wait time, how often to walk round the tables, bag checks, when to deposit, when to stop.
   Saved in `settings.json`; used the next time you press Start
-- **My base**: what the bot has learned about your base, and **Forget my base** if it keeps walking to the wrong places
+- **My base**: what the bot has learned about your base, and **Forget my base** if it keeps walking to the wrong places.
+  Not needed for new bushes or upgrades: change those on the Farm tab
 
 A 16:9 window with its own title bar (drag it to move; minimize and close on the right), styled like
 Rob Run Overlay. Underneath it's a page served only on your own PC (`127.0.0.1`), shown with pywebview
@@ -214,6 +219,7 @@ and in each only the last ~30 minutes of everyday screenshots. Every harvest, ba
 | `ocr.ps1` | Reads the safe's $ value with Windows' built-in OCR |
 | `hands.py` | Steering while walking: mouse turns and letting go of W, sent while WindowPilot holds the key |
 | `spots.py` | Learns the best spots to stand at and the spots where the bot gets stuck, in the grow room |
+| `farmsetup.py` | The bushes and upgrades picked on the Farm tab, and the grow times they give (`farm_setup.json` = your data) |
 | `roomtimes.py` | The timetable of the six tables: harvests, grow time, what's due when (`schedule.json` = your data) |
 | `schedule.py` | The older timetable that learns spots; only used when the bot can't read which way the base faces |
 | `runfiles.py` | Keeps `runs\` small: the newest 3 runs, recent everyday screenshots, every event screenshot |

@@ -19,6 +19,7 @@ import basemap  # noqa: E402
 import farm  # noqa: E402
 import hotkey  # noqa: E402
 import learned  # noqa: E402
+import farmsetup  # noqa: E402
 import roomtimes  # noqa: E402
 from tests.test_house_trip import WALLS, World  # noqa: E402
 
@@ -235,9 +236,19 @@ class Null:
 
 
 class TestNight(unittest.TestCase):
-    def night(self, w, saved=None, keep=None, **args):
+    def night(self, w, saved=None, keep=None, picks=None, later=None, **args):
+        """picks: the upgrades picked in the app for every table; later: (hours, picks) changed there on the way."""
         NightBot.w = w
         tmp = tempfile.mkdtemp()
+        patch = mock.patch.object(farmsetup, "PATH", os.path.join(tmp, "farm_setup.json"))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+        def pick(ups):
+            farmsetup.save({"tables": {str(i): {"pots": ["uncommon"] * 6, **{u: True for u in ups}} for i in range(1, 7)}})
+        if picks is not None:
+            pick(picks)
+        later = [later] if later else []
         path = os.path.join(tmp, "schedule.json")
         if saved:
             with open(path, "w") as f:
@@ -254,6 +265,8 @@ class TestNight(unittest.TestCase):
 
         async def sleep(s=0):
             w.t += s
+            if later and w.t - w.t0 > later[0][0] * 3600:
+                pick(later.pop()[1])
             await real_sleep(0)
         out = io.StringIO()
 
@@ -304,6 +317,25 @@ class TestNight(unittest.TestCase):
         w = self.night(Night(56, (14, 18.4), grow=30.2 * MIN, storage="large_safe", seed=4))
         self.assertGreater(self.rate(w, 30.2 * MIN), 0.9, self.said[-3000:])
         self.assertGreater(w.stored, 0)
+
+    def test_upgrades_picked_in_the_app(self):
+        w = self.night(Night(56, (14, 18.4), grow=30.2 * MIN, seed=4), picks=farmsetup.UPGRADES)
+        self.assertEqual(self.why, "morning", self.said[-3000:])
+        self.assertGreater(self.rate(w, 30.2 * MIN, skip=0.55), 0.92, self.said[-3000:])
+        self.assertNotIn("really takes", self.said)
+
+    def test_a_forgotten_upgrade_is_told(self):
+        w = self.night(Night(100, (17.6, 15.4), grow=44.7 * MIN, seed=11), picks=())
+        self.assertGreater(self.rate(w, 44.7 * MIN), 0.9, self.said[-3000:])
+        for i in range(1, 7):
+            self.assertRegex(self.said, rf"table {i} really takes 4[456] min, not the 60 you picked")
+
+    def test_upgrades_changed_in_the_app_while_it_farms(self):
+        w = self.night(Night(250, (17.6, 15.4), grow=lambda i, t: (60.3 if t < 1_800_000_000 + 3 * 3600 else 30.2) * MIN, seed=12),
+                       picks=(), later=(3, farmsetup.UPGRADES))
+        self.assertIn("the tables were changed in the app", self.said)
+        self.assertGreater(self.rate(w, 30.2 * MIN, skip=4.2), 0.9, self.said[-3000:])
+        self.assertNotIn("really takes", self.said)
 
     def test_tables_with_different_upgrades(self):
         grow = {1: 60.3, 2: 44.6, 3: 30.2, 4: 53.1, 5: 60.3, 6: 37.4}
