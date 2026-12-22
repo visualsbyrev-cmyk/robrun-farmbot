@@ -52,6 +52,13 @@ class Night(World):
         self.spot, self.luck = None, False
         self.bars = True  # the bar on a table's own screen can be read
 
+    def moved_by(self, secs):
+        """px for a key held this long. In the grow room as measured on 2026-12-21 (190 taps, 300 steps): next to nothing
+        under 0.15 s, 1.2 px for 0.25 s, 2.0 px for 0.45 s. Elsewhere as on the trips of 2026-12-18 and 19."""
+        if not basemap.in_room(self.pos):
+            return 0.5 + 2.45 * secs
+        return 0.05 if secs < 0.15 else 0.05 + 11.2 * (secs - 0.15) if secs < 0.25 else 1.17 + 4.0 * (secs - 0.25)
+
     def reach(self):
         """(table under the crosshair, is it ready), if one is close enough for its prompt."""
         for d, i in basemap.nearest(self.pos):  # the game takes the closest one, whichever way the player looks
@@ -144,7 +151,7 @@ class NightBot(farm.Bot):
             return None, "Selected hwnd 12: 'ROB RUN' (ROB RUN.exe)"
         if name == "hold_key":
             was = w.pos
-            w.move((0.5 + 2.45 * a["seconds"]) * w.rng.uniform(.85, 1.1), {"w": 0, "s": 180, "a": -90, "d": 90}[a["keys"]])
+            w.move(w.moved_by(a["seconds"]) * w.rng.uniform(.85, 1.1), {"w": 0, "s": 180, "a": -90, "d": 90}[a["keys"]])
             w.walked += math.dist(was, w.pos)
             w.t += a["seconds"] + 0.1
         elif name == "press_key" and a["keys"] == "interact":

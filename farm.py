@@ -38,6 +38,9 @@ COUNTS_PER_PX = 1.6     # mouse counts per screenshot pixel (measured 1.7 far ..
 SCAN_STEP = 700         # counts per turn while searching (~20 degrees)
 WALK_STEP = 0.45        # seconds of W per step
 MAX_HOLD = 1.5          # s: longest W hold before looking again (once the walking speed is learned)
+MAX_STRIDE = 3.0        # s: longest W hold while steering along the way (the next one follows on without a stop)
+WALK_SPEED = 3.9        # px a second with W down, until it's learned (300 steps on 2026-12-21: 0.25 s = 1.2, 0.45 s = 2.0)
+STRIDE = os.environ.get("ROBRUN_STRIDE", "1") != "0"  # walk in one go; 0 = step, stop and look, step (as up to 1.9.1)
 MAIN_RECHECK = 2 * 3600 # s: once the main safe was full, go straight to the other safes for this long
 STORAGE_DOWN = (220, 180)  # tilts (one after the other) that bring a nightstand's prompt into view
 GROW_ROOM_DOWN = (*STORAGE_DOWN, 160)  # in the grow room one more, for a small nightstand
@@ -97,6 +100,7 @@ class Bot:
         self.unsticks = 0
         self._thumb = None       # small grey copy of the last frame's upper part (stuck detection)
         self.cap = None  # capture.WindowCapture for the game window (set in main), else WindowPilot screenshots
+        self.hands = None  # hands.Hands for the game window: steering while W is held (set in main with cap)
 
     def _t(self, name, t0):
         self.times.setdefault(name, []).append((time.perf_counter() - t0) * 1000)
@@ -126,11 +130,15 @@ class Bot:
             raise RuntimeError(f"{name}: {txt}")
         return r, txt
 
-    async def see(self, tag=""):
+    async def see(self, tag="", plants=True, walking=False):
+        """One screenshot: (picture, icons and menus in it). plants=False: don't look for those (takes longer than the
+        rest of a look together). walking: W is down, so the picture is taken without holding anything else up."""
         got = None
         if self.cap is not None and not hotkey.paused.is_set():
             t0 = time.perf_counter()
-            got = self.cap.grab_detection_frame((BASE_W, BASE_H))  # direct: ~120 ms vs ~180 via WindowPilot
+            # direct: ~120 ms vs ~180 via WindowPilot
+            got = await asyncio.to_thread(self.cap.grab_detection_frame, (BASE_W, BASE_H)) if walking else \
+                self.cap.grab_detection_frame((BASE_W, BASE_H))
             self._t("capture", t0)
         if got is not None:
             img, self.fx = got
@@ -146,7 +154,7 @@ class Bot:
             self._t("decode", t0)
         t0 = time.perf_counter()
         # away from the grow room there's no plant to find, and looking for one took a third of every look
-        d = {"ready": [], "growing": [], "harvest_menu": [], "table_menu": []} if self.outside else detect(img)
+        d = {"ready": [], "growing": [], "harvest_menu": [], "table_menu": []} if self.outside or not plants else detect(img)
         self._t("detect", t0)
         # stuck detection: did the last W step change the scene? (upper part only: the character's own
         # walking animation fills the lower middle of the screen)
@@ -847,7 +855,7 @@ class Bot:
     async def read_position(self, tag="_nav"):
         """One screenshot and the minimap reading in it; turns 90 deg at a time until the heading is known."""
         for _ in range(4):
-            img, d = await self.see(tag)
+            img, d = await self.see(tag, plants=False)
             h = self.heading_now(img)
             if h is not None:
                 p = minimap.position(img, h)
@@ -868,15 +876,18 @@ class Bot:
             await self.turn(int(err * COUNTS_PER_DEG))
         return img, d, h, p
 
-    async def nudge(self, to, p, h):
-        """A short step from p toward `to` without turning (looking along h): sideways, forward or back."""
+    async def nudge(self, to, p, h, more=None):
+        """A short step from p toward `to` without turning (looking along h): sideways, forward or back.
+        more: at a grow table. There a tap under 0.15 s did nothing at all and one of 0.25 s moved 1.2 px (190 taps on
+        2026-12-21), so it's held for longer, and for `more` s on top when the one before didn't move us."""
         import math
         a = math.radians(h)
         e, n = to[0] - p[0], to[1] - p[1]
         right, ahead = e * math.cos(a) - n * math.sin(a), e * math.sin(a) + n * math.cos(a)
         key, dist = (("d" if right > 0 else "a"), abs(right)) if abs(right) > abs(ahead) else (("w" if ahead > 0 else "s"), abs(ahead))
         # a tap moves about half a pixel however short it is, then 3 px a second (nights of 2026-12-18 and 19)
-        await self.call("hold_key", keys=key, seconds=round(min(0.4, max(0.04, (dist - 0.45) / 3)), 3))
+        secs = min(0.4, max(0.04, (dist - 0.45) / 3)) if more is None else min(0.35, 0.15 + dist * 0.085 + more)
+        await self.call("hold_key", keys=key, seconds=round(secs, 3))
         await asyncio.sleep(0.15)
 
     async def prompt_at(self, heads, stand, at, tag, looks=8, out=(0, 0)):
@@ -920,8 +931,120 @@ class Bot:
                 await self.nudge(at, p, h)
         return None
 
-    async def walk_to(self, target, tol=1.2, max_steps=30, to_safe=False, fine=False, line=None) -> bool:
-        """Walk to a minimap point (east, north), re-aiming every step; sidestep when the position stops changing.
+    cap = hands = None
+
+    def strides(self) -> bool:
+        """Can the bot steer while it walks? Needs its own screenshots and the game's window; else it steps and stops."""
+        return STRIDE and self.cap is not None and self.hands is not None
+
+    async def let_go(self, hold):
+        """W up now, and wait until WindowPilot is done with its hold (nothing else gets through before that)."""
+        while not hold.done():
+            self.hands.let_go(KEYMAP["w"])
+            await asyncio.sleep(0.03)
+        await hold
+
+    async def stride(self, ways, me, h, to_safe=False):
+        """Walk along `ways` (map points, where the player really stands) in one go: W stays down the whole way, and the
+        bot looks and steers while walking, like a player does. From `me`, looking along h. Returns how it ended ("there",
+        "blocked", or "look": stop and see where we are) and the points still ahead."""
+        import math
+        ways, i, prev, start = [tuple(q) for q in ways], 0, me, me
+        near = 1.0 if self.outside else 0.5     # px: close enough to a point on the way to head for the next one
+        model = learned.walk_model()
+        v = model[0] if model else WALK_SPEED
+
+        def left(q):
+            return math.dist(q, ways[i]) + sum(math.dist(a, b) for a, b in zip(ways[i:], ways[i + 1:]))
+
+        def off(q, facing):
+            return (math.degrees(math.atan2(ways[i][0] - q[0], ways[i][1] - q[1])) - facing + 180) % 360 - 180
+
+        def hold_for(px):
+            return round(max(0.12, min(MAX_STRIDE, (px - self.coast) / v + 0.15)), 2)
+        if abs(off(me, h)) > 3:
+            e = off(me, h)
+            await self.turn(int(e * COUNTS_PER_DEG))
+            h += e
+        far = left(me)
+        if far < 1.0:  # over before the first picture is in
+            await self.walk(max(0.17, 0.15 + far * 0.085))
+            return "look", ways
+        secs = hold_for(far)
+        t0 = time.time()
+        until = t0 + secs
+        hold = asyncio.create_task(self.call("hold_key", keys="w", seconds=secs))
+        seen, how = [(t0, me)], "look"
+        try:
+            await asyncio.sleep(0)
+            while not hold.done():
+                if hotkey.paused.is_set():
+                    break
+                t = time.time()
+                got = await self.glance()
+                if got is None or math.dist(got[2], seen[-1][1]) > 1.0 + 7 * (t - seen[-1][0]):
+                    if time.time() - max(seen[-1][0], t0 + 0.2) > 0.6:
+                        break  # no reading, or places we can't have got to: never walk on blind
+                    continue
+                img, h, me = got
+                old = next((x for x in reversed(seen) if t - x[0] >= 0.45), None)
+                seen.append((t, me))
+                if old and t - t0 > 0.7:
+                    moved = math.dist(old[1], me)
+                    if moved < 0.2:
+                        how = "blocked"
+                        break
+                    if i == 0:
+                        v = 0.6 * v + 0.4 * max(1.5, min(7.0, moved / (t - old[0])))
+                lag = min(0.4, time.time() - t)   # the picture is this old: where we are by now
+                a = math.radians(h)
+                now = (me[0] + v * lag * math.sin(a), me[1] + v * lag * math.cos(a))
+                while i < len(ways) - 1:
+                    leg = math.dist(prev, ways[i]) or 1e-6
+                    along = ((now[0] - prev[0]) * (ways[i][0] - prev[0]) + (now[1] - prev[1]) * (ways[i][1] - prev[1])) / leg
+                    if math.dist(now, ways[i]) > near and along < leg - 0.1:
+                        break
+                    prev, i = ways[i], i + 1
+                px, e = left(now), off(now, h)
+                if (to_safe and px < 2 and inventory.safe_prompt(img)) or (i == len(ways) - 1 and px <= self.coast):
+                    how = "there"
+                    self.stopped = (now, h, ways[0] == ways[-1] and (time.time() - t0, start))
+                    break
+                if abs(e) > 80 and i == len(ways) - 1 and px < 1.5:
+                    break  # just past it
+                if abs(e) > 4:
+                    counts = int(e * COUNTS_PER_DEG)
+                    if self.hands.turn(round(counts * self.sens)):
+                        self.yaw += counts
+                if until - time.time() < 0.25 and px > self.coast + 0.6:  # not there when the time is up: straight on
+                    first, secs = hold, hold_for(px)
+                    until = max(until, time.time()) + secs
+                    hold = asyncio.create_task(self._after(first, secs))
+        finally:
+            await self.let_go(hold)
+            self.walk_stuck, self._thumb = 0, None
+        return how, ways[i:]
+
+    coast = 0.4       # px the player still moves after W is let go; corrected after every walk
+    stopped = None    # (where, heading) W was let go of at the end of the last walk
+
+    async def _after(self, first, secs):
+        await first
+        await self.call("hold_key", keys="w", seconds=secs)
+
+    async def glance(self):
+        """A look while walking: (picture, heading, where the player really stands), or None. Never stops or turns."""
+        img, _ = await self.see("_nav", plants=False, walking=True)
+        h, p = self.last_heading, self.last_pos
+        if h is None or p is None or self.pos_frame != self.n:
+            return None
+        if self.trip_ref is not None:
+            self.trip_ref = p
+        return img, h, learned.body(p, h)
+
+    async def walk_to(self, target, tol=1.2, max_steps=30, to_safe=False, fine=False, line=None, via=()) -> bool:
+        """Walk to a minimap point (east, north), round the points in `via`; sidestep when the position stops changing.
+        In one go where the bot can steer while walking (stride), else a step at a time, looking after each.
         line (a, b): through a doorway along this line. Then it aims tighter, and after touching the frame it
         steps back and sideways onto the line: the usual wide detour would leave the doorway."""
         import math
@@ -929,11 +1052,20 @@ class Bot:
         side = 0
         spot = None       # the trouble spot being stepped round: (spot, facing, key, where)
         last_walk = None  # (seconds held, position before): learns the walking speed
+        go, via, stuck = self.strides() and not fine and not line, list(via), False
         for step in range(max_steps):
             img, d, h, p = await self.locate()
             if p is None:
                 print("  nav: can't read the minimap")
                 return False
+            me = p if self.outside or self.exactly else learned.body(p, h)
+            if self.stopped:
+                (x, y), a = self.stopped[0], math.radians(self.stopped[1])
+                on = (me[0] - x) * math.sin(a) + (me[1] - y) * math.cos(a)  # how far it went on after letting go
+                self.coast = max(0.0, min(1.2, 0.7 * self.coast + 0.3 * on))
+                if self.stopped[2]:
+                    learned.add_walk_sample(self.stopped[2][0], math.dist(self.stopped[2][1], me))
+                self.stopped = None
             if spot and (math.dist(p, spot[3]) > 1.5 or math.dist(p, target) <= tol):
                 spots.side_worked(*spot[:3], True)
                 spot = None
@@ -942,7 +1074,7 @@ class Bot:
                 last_walk = None
             de, dn = target[0] - p[0], target[1] - p[1]
             dist = math.hypot(de, dn)
-            if dist <= tol:
+            if dist <= tol and not via:
                 return True
             if to_safe and inventory.safe_prompt(img):
                 return True  # only counts as arrived on a trip TO the safe
@@ -961,7 +1093,8 @@ class Bot:
                 if side >= 8:
                     return False
                 continue
-            if len(hist) >= 4 and math.hypot(hist[-1][0] - hist[-4][0], hist[-1][1] - hist[-4][1]) < 0.6:
+            if stuck or len(hist) >= 4 and math.hypot(hist[-1][0] - hist[-4][0], hist[-1][1] - hist[-4][1]) < 0.6:
+                stuck = False
                 # go around: back off, sidestep clearly to one side, then push forward past the obstacle;
                 # same side twice (bigger each time) before trying the other side
                 k = "a" if (side // 2) % 2 == 0 else "d"
@@ -983,6 +1116,15 @@ class Bot:
                 if side >= 6:
                     return False
                 continue
+            if go:
+                end = target
+                if not (self.outside or self.exactly):  # `target` is a reading, which stays behind the player
+                    x, y = via[-1] if via else me
+                    n, ahead = math.dist((x, y), target) or 1.0, max(0.0, basemap.BEHIND - 0.5 * tol)
+                    end = (target[0] + ahead * (target[0] - x) / n, target[1] + ahead * (target[1] - y) / n)
+                how, ways = await self.stride([*via, end], me, h, to_safe)
+                via, stuck = ways[:-1], how == "blocked"
+                continue
             bearing = math.degrees(math.atan2(de, dn))
             err = ((bearing - h) + 180) % 360 - 180
             if abs(err) > (5 if line else 12):
@@ -999,10 +1141,15 @@ class Bot:
         import math
         _, _, h, p = await self.locate()
         learns = p is not None and self.learns() and bool(learned.in_grow_room(p))
-        way = learned.room_path(p, target, spots.costly(time.time()) if learns else ())
+        go = self.strides() and p is not None and not kw.get("fine") and not kw.get("line")
+        here = learned.body(p, h) if go and not (self.outside or self.exactly) else p
+        way = learned.room_path(here, target, spots.costly(time.time()) if learns else ())
         self.hit, t0 = None, time.time()
-        for q in way[:-1]:
-            await self.walk_to(q, tol=1.0, max_steps=12)
+        if go:
+            kw["via"] = way[:-1]
+        else:
+            for q in way[:-1]:
+                await self.walk_to(q, tol=1.0, max_steps=12)
         ok = await self.walk_to(target, tol=tol, **kw)
         if learns:
             pts = [p if self.exactly else learned.body(p, h), *way]
@@ -1030,6 +1177,12 @@ class Bot:
         if not pts:
             return True
         pts = [tuple(q) for q in pts]
+        if self.strides():
+            _, _, _, p = await self.locate()
+            i = 0
+            while p is not None and i < len(pts) - 1 and (math.dist(p, pts[i]) < 1.0 or math.dist(p, pts[i + 1]) < math.dist(p, pts[i])):
+                i += 1  # already past that one
+            return await self.walk_to(pts[-1], tol=tol, max_steps=max_steps, via=pts[i:-1])
         i, hist, side, last_walk = 0, [], 0, None
         for step in range(max_steps):
             img, d, h, p = await self.locate()
@@ -1165,15 +1318,21 @@ class Bot:
         try:
             if math.dist(here, stand) > (0.8 if exact else 1.2):
                 await self.walk_in_room(learned.to_map(stand, d), tol=0.8, max_steps=20)
+            was, more = None, 0.0
             for _ in range(4):
                 _, _, h, me = await self.locate()
                 if me is None or h is None:
                     return
+                if was is not None and math.dist(me, was) < 0.12:
+                    more += 0.06
+                    if more > 0.13:
+                        return  # two longer taps didn't move us either: right against the table
+                was = me
                 (far, k), (second, _) = basemap.nearest(learned.to_building(me, d))[:2]
                 if k == i - 1 and far < basemap.CLOSE + 0.05 and second - far > 0.45 \
                         and not (exact and math.dist(learned.to_building(me, d), stand) > 0.5):
                     return
-                await self.nudge(learned.to_map(stand, d), me, h)
+                await self.nudge(learned.to_map(stand, d), me, h, more)
         finally:
             self.exactly = False
 
@@ -2219,8 +2378,16 @@ def clean_runs(log_dir):
         print("couldn't clean up old runs:", e)
 
 
+def on_stop():
+    """F8 or Stop: let go of W at once, instead of when WindowPilot's hold is over."""
+    if BOT and BOT.hands:
+        BOT.hands.let_go(KEYMAP["w"])
+    if BOT and BOT.times:
+        BOT.timing_report()
+
+
 async def main(a):
-    hotkey.start(lambda: BOT and BOT.times and BOT.timing_report())
+    hotkey.start(on_stop)
     log_dir = os.path.join(HERE, "runs", time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(log_dir, exist_ok=True)
     threading.Thread(target=clean_runs, args=(log_dir,), daemon=True).start()
@@ -2253,6 +2420,7 @@ async def main(a):
                 if m and not a.no_direct_capture:
                     try:
                         import capture
+                        import hands
                         bot.cap = capture.WindowCapture(int(m[1]))
                         # must see the same size as WindowPilot ("client WxH"); on a scaled display without
                         # DPI awareness it would get a cropped, wrongly scaled frame with no error
@@ -2262,6 +2430,7 @@ async def main(a):
                             bot.cap = None
                         elif bot.cap.grab() is None:
                             bot.cap = None
+                        bot.hands = hands.Hands(int(m[1]))
                     except Exception as e:
                         print("  direct capture unavailable:", e)
                         bot.cap = None

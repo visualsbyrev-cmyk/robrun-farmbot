@@ -482,7 +482,11 @@ def add_walk_sample(secs, dist):
     global _walk_unsaved
     s = _D.setdefault("walk_samples", [])
     s.append([round(float(secs), 2), round(float(dist), 2)])
-    del s[:-300]
+    # long and short steps each keep their own places: a night of short ones in the grow room used to push out every
+    # long one, and without those there's no walking speed (2026-12-21: 300 short ones, so the yard in 0.45 s steps too)
+    same = [k for k, (t, _) in enumerate(s) if (t >= 0.6) == (secs >= 0.6)]
+    for k in reversed(same[:-150]):
+        del s[k]
     _walk_unsaved += 1
     if _walk_unsaved >= 5:  # not every step: the app reads this file every 1.5 s
         _walk_unsaved = 0
@@ -494,7 +498,7 @@ def walk_model():
     character keeps sliding a bit after W is let go (0.15 s taps moved ~1.1 px in the first live trip), so
     a plain distance/time overestimates the speed. Robust fit (Theil-Sen: median of pairwise slopes), on
     steps that actually moved (into a wall = 0) and weren't misread. None until there are enough varied steps."""
-    pts = [(t, d) for t, d in _D.get("walk_samples", []) if 0.25 <= d < 8 and t <= 2.5]
+    pts = [(t, d) for t, d in _D.get("walk_samples", []) if 0.25 <= d < 14 and t <= 3.5]
     if len(pts) < 12 or sum(1 for t, _ in pts if t >= 0.6) < 3:
         return None
     slopes = [(d2 - d1) / (t2 - t1) for i, (t1, d1) in enumerate(pts) for t2, d2 in pts[i + 1:] if abs(t2 - t1) >= 0.2]

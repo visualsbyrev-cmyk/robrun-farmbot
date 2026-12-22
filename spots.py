@@ -19,7 +19,7 @@ import basemap
 import learned
 
 ON = os.environ.get("ROBRUN_LEARN", "1") != "0"
-PACE = 2.0          # px a second, looks and turns included: what a walk without trouble takes
+PACE = 3.0          # px a second, looks and turns included: what a walk without trouble takes
 KEEP = 12           # times kept per place
 TRIAL = 4           # times each place is tried before they're compared
 FAILED = 15.0       # s a visit counts when the menu didn't show at all
