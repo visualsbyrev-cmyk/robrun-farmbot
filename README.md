@@ -212,6 +212,7 @@ and in each only the last ~30 minutes of everyday screenshots. Every harvest, ba
 | `app.py` / `ui/` / `Open App.bat` | The app (same look as Rob Run Overlay): start/pause/stop, settings, live view, safe value |
 | `overlay.py` | The in-game strip (click-through, never takes focus; not in the bot's screenshots) |
 | `ocr.ps1` | Reads the safe's $ value with Windows' built-in OCR |
+| `spots.py` | Learns the best spots to stand at and the spots where the bot gets stuck, in the grow room |
 | `roomtimes.py` | The timetable of the six tables: harvests, grow time, what's due when (`schedule.json` = your data) |
 | `schedule.py` | The older timetable that learns spots; only used when the bot can't read which way the base faces |
 | `runfiles.py` | Keeps `runs\` small: the newest 3 runs, recent everyday screenshots, every event screenshot |

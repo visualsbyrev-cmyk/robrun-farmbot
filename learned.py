@@ -13,6 +13,7 @@ instead of sending it to the wrong place. In a building of another size it still
   safe          minimap spot + heading where the LARGE SAFE prompt showed
   safe_route    points walked through just before reaching the safe
   house_slots   at which places in the house a safe really stands (basemap.SLOTS)
+  best_spots, trouble, storage_tilt   where harvesting goes quickest and where the bot gets stuck (spots.py)
 """
 import json
 import math
@@ -197,7 +198,7 @@ def check_base(reads):
         # Not about this base: how fast the character walks, and which places in the house hold a safe or nightstand
         # (named places in building coordinates; 2026-12-21: a new server turned the base 90 degrees and the house
         # list was lost, though the nightstands stood where they were)
-        keep = {k: _D[k] for k in ("walk_samples", "house_slots") if _D.get(k)}
+        keep = {k: _D[k] for k in ("walk_samples", "house_slots", "best_spots") if _D.get(k)}
         _D.clear()
         _D.update(keep)
         _remember(angle, d, reads)
@@ -382,13 +383,13 @@ def safe_route():
 
 
 # ---------------------------------------------------------------- the way to the house's safes (behind doors)
-def room_path(p, target):
+def room_path(p, target, trouble=()):
     """Map points to walk through from p to target in the grow room, round the tables and the stair wall
     (target last). Just [target] when we don't know which way the base faces, or one of them isn't in there."""
     d = base_dir()
     if d is None or p is None or not (in_grow_room(p, 6.0) and in_grow_room(target, 6.0)):
         return [tuple(target[:2])]
-    way = basemap.room_path(to_building(p, d), to_building(target[:2], d))
+    way = basemap.room_path(to_building(p, d), to_building(target[:2], d), trouble)
     return [to_map(q, d) for q in way[:-1]] + [tuple(target[:2])]
 
 

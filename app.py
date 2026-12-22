@@ -238,6 +238,7 @@ FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest f
     (r">>> harvest (\d+)/(\d+)", lambda m: f"Harvested a table  ({m[1]} so far)", "good"),
     (r"deposited \((\d+) clicks\)", lambda m: "Deposited the weed into the safe", "good"),
     (r"weed stacks still in bag: ([1-9]\d*)", lambda m: f"{m[1]} stacks didn't fit in the safe", "warn"),
+    (r"learned: (.+)", lambda m: "Learned: " + m[1], "good"),
     (r"nothing ready: waiting .* \(ready in ([\d.]+) min\)", lambda m: f"Waiting, the next table is ready in {float(m[1]):.0f} min", "idle"),
     (r"table (\d): (\d+)% grown, .*ready in ([\d.]+) min", lambda m: f"Table {m[1]} is {m[2]}% grown, ready in {float(m[3]):.0f} min", "info"),
     (r"storage: found the (.+) by itself", lambda m: f"Found your {m[1]}", "good"),

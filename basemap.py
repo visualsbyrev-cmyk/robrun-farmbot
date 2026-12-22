@@ -120,11 +120,17 @@ def clear(a, b):
     return True
 
 
-def room_path(a, b):
-    """Points to walk through from a to b, b last. Just [b] when nothing is in between."""
-    if clear(a, b):
+def room_path(a, b, trouble=()):
+    """Points to walk through from a to b, b last. Just [b] when nothing is in between. trouble: [(place, px)], where
+    the bot tends to get stuck and how long a detour round it may be (spots.py). Not the ones we start or end at."""
+    trouble = [(q, px) for q, px in trouble if min(math.dist(q, a), math.dist(q, b)) > 0.7]
+
+    def extra(p, q):
+        return sum(px for at, px in trouble if beside(at, p, q))
+    if clear(a, b) and not extra(a, b):
         return [tuple(b)]
-    pts = [tuple(a), *CORNERS, tuple(b)]
+    round_ = [(at[0] + x, at[1] + y) for at, _ in trouble for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y]
+    pts = [tuple(a), *CORNERS, *(q for q in round_ if in_room(q)), tuple(b)]
     best, done = {0: (0.0, None)}, set()
     while True:
         open_ = [i for i in best if i not in done]
@@ -136,7 +142,7 @@ def room_path(a, b):
         done.add(i)
         for j in range(len(pts)):
             if j not in done and clear(pts[i], pts[j]):
-                d = best[i][0] + math.dist(pts[i], pts[j])
+                d = best[i][0] + math.dist(pts[i], pts[j]) + extra(pts[i], pts[j])
                 if j not in best or d < best[j][0]:
                     best[j] = (d, i)
     way, i = [], len(pts) - 1
@@ -144,6 +150,20 @@ def room_path(a, b):
         way.append(pts[i])
         i = best[i][1]
     return way[::-1]
+
+
+def beside(at, a, b, near=0.6):
+    """Does the line a-b pass within `near` px of `at`?"""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    n = dx * dx + dy * dy
+    f = 0.0 if n == 0 else max(0.0, min(1.0, ((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / n))
+    return math.dist(at, (a[0] + f * dx, a[1] + f * dy)) < near
+
+
+def in_room(q):
+    """On the floor of the grow room: inside its walls, and not in a table."""
+    return (10.6 < q[0] < 21.9 and 11.4 < q[1] < 23.4
+            and not any(x0 - BODY < q[0] < x1 + BODY and y0 - BODY < q[1] < y1 + BODY for x0, y0, x1, y1 in ROWS))
 
 
 # ---------------------------------------------------------------- the house

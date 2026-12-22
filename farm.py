@@ -26,6 +26,7 @@ import runfiles
 import basemap
 import roomtimes
 import schedule
+import spots
 from farm_bot import TOKEN, WP_URL, compass_heading, decode, detect, find_lamps, fmt, harvest_bar, HARVEST_BAR_MIN
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -926,12 +927,16 @@ class Bot:
         import math
         hist = []
         side = 0
+        spot = None       # the trouble spot being stepped round: (spot, facing, key, where)
         last_walk = None  # (seconds held, position before): learns the walking speed
         for step in range(max_steps):
             img, d, h, p = await self.locate()
             if p is None:
                 print("  nav: can't read the minimap")
                 return False
+            if spot and (math.dist(p, spot[3]) > 1.5 or math.dist(p, target) <= tol):
+                spots.side_worked(*spot[:3], True)
+                spot = None
             if last_walk:
                 learned.add_walk_sample(last_walk[0], math.hypot(p[0] - last_walk[1][0], p[1] - last_walk[1][1]))
                 last_walk = None
@@ -960,6 +965,15 @@ class Bot:
                 # go around: back off, sidestep clearly to one side, then push forward past the obstacle;
                 # same side twice (bigger each time) before trying the other side
                 k = "a" if (side // 2) % 2 == 0 else "d"
+                if self.learns():  # in the grow room: first the side that worked at this spot before
+                    if spot:
+                        spots.side_worked(*spot[:3], False)
+                    at, way = learned.in_building(p if self.exactly else learned.body(p, h), math.degrees(math.atan2(de, dn)))
+                    t = spots.stuck(at, way, time.time())
+                    self.hit = self.hit or t
+                    if spots.side(t, way, "a") == "d":
+                        k = "d" if k == "a" else "a"
+                    spot = (t, way, k, p)
                 print(f"  nav: blocked at ({p[0]:.0f},{p[1]:.0f}), going around on the {k} side")
                 await self.call("hold_key", keys="s", seconds=0.5)
                 await self.call("hold_key", keys=k, seconds=1.0 + 0.5 * (side % 2) + 0.3 * (side // 2))
@@ -982,11 +996,31 @@ class Bot:
 
     async def walk_in_room(self, target, tol=1.2, **kw) -> bool:
         """walk_to inside the grow room: round the table rows and the stair wall instead of into them."""
-        _, _, _, p = await self.locate()
-        way = learned.room_path(p, target)
+        import math
+        _, _, h, p = await self.locate()
+        learns = p is not None and self.learns() and bool(learned.in_grow_room(p))
+        way = learned.room_path(p, target, spots.costly(time.time()) if learns else ())
+        self.hit, t0 = None, time.time()
         for q in way[:-1]:
             await self.walk_to(q, tol=1.0, max_steps=12)
-        return await self.walk_to(target, tol=tol, **kw)
+        ok = await self.walk_to(target, tol=tol, **kw)
+        if learns:
+            pts = [p if self.exactly else learned.body(p, h), *way]
+            far = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+            d = learned.base_dir()
+            spots.walked([learned.to_building(q, d) for q in pts], self.hit, time.time() - t0 - far / spots.PACE)
+        return ok
+
+    hit = None  # the first trouble spot of this walk
+
+    def learns(self) -> bool:
+        """Learning best spots and trouble spots: in the grow room only, never on the way to the house and its doors."""
+        return spots.ON and not self.outside and self.trip_ref is None and learned.base_dir() is not None
+
+    def learned_from(self, *a, **kw):
+        said = spots.result(*a, **kw) if self.learns() else None
+        if said:
+            print(f"  learned: {said}")
 
     async def follow_path(self, pts, tol=1.2, max_steps=60) -> bool:
         """Walk along a recorded polyline without stopping at its points (the yard route has one every 2 px:
@@ -1122,20 +1156,22 @@ class Bot:
         (far, i), (second, _) = basemap.looked_at(*at)[:2]
         return i + 1 if far < 1.4 and second - far > 0.3 else None
 
-    async def stand_by(self, i, stand, here):
-        """Go and stand right next to table i (at `stand`, in the building), closer to it than to any other."""
+    async def stand_by(self, i, stand, here, exact=False):
+        """Go and stand right next to table i (at `stand`, in the building), closer to it than to any other.
+        exact: a learned place, so stand right there."""
         import math
         d = learned.base_dir()
         self.exactly = True
         try:
-            if math.dist(here, stand) > 1.2:
+            if math.dist(here, stand) > (0.8 if exact else 1.2):
                 await self.walk_in_room(learned.to_map(stand, d), tol=0.8, max_steps=20)
             for _ in range(4):
                 _, _, h, me = await self.locate()
                 if me is None or h is None:
                     return
                 (far, k), (second, _) = basemap.nearest(learned.to_building(me, d))[:2]
-                if k == i - 1 and far < basemap.CLOSE + 0.05 and second - far > 0.45:
+                if k == i - 1 and far < basemap.CLOSE + 0.05 and second - far > 0.45 \
+                        and not (exact and math.dist(learned.to_building(me, d), stand) > 0.5):
                     return
                 await self.nudge(learned.to_map(stand, d), me, h)
         finally:
@@ -1158,7 +1194,14 @@ class Bot:
             (far, k), (second, _) = basemap.nearest(pose[:2])[:2]
             if k == i - 1 and far > 0.3 and second - far > 0.6 and basemap.way_length(here, pose[:2]) < basemap.way_length(here, stand) + 1:
                 stand = pose[:2]
-        await self.stand_by(i, stand, here)
+        own = None if other else spots.choose(i, here, stand)
+        far, t0, first = basemap.way_length(here, own or stand), time.time(), True
+
+        def saw(ok=True):
+            if not other:
+                at = learned.in_building(self.last_pos, self.last_heading) if ok and self.pos_frame == self.n else None
+                self.learned_from(i, bool(own), time.time() - t0 if ok else None, far, at=at and basemap.body(*at), first=first)
+        await self.stand_by(i, own or stand, here, exact=bool(own))
         grey = icon = False
         for step in range(3):
             _, _, h, p = await self.locate()
@@ -1173,16 +1216,21 @@ class Bot:
                     await self.turn(int(turn * COUNTS_PER_DEG))
                 _, d_ = await self.see("_visit")
                 if d_["harvest_menu"]:
+                    if self.menu_table() == i:
+                        saw()
                     return "menu"
                 if d_["table_menu"]:
                     if self.menu_table() == i:  # its own menu, Harvest greyed: still growing. Stay there, looking at it
+                        saw()
                         return "not_ready"
                     grey = True  # a neighbour's
+                first = False
                 icon = icon or bool(d_["ready"])
             if icon:
                 return "icon"
             await self.face(facing)
             await self.walk(0.2)  # the prompt only shows close by
+        saw(False)
         return "not_ready" if grey else "unknown"
 
     async def read_growth(self, i):
@@ -1227,8 +1275,12 @@ class Bot:
             return
         here = learned.to_building(learned.body(p, h), d)
         (far, k), (second, _) = basemap.nearest(here)[:2]
+        own, t0, way_px = None, None, 0.0
         if k != i - 1 or far > basemap.CLOSE + 0.05 or second - far < 0.45:
-            await self.stand_by(i, min(basemap.stands(i - 1), key=lambda q: basemap.way_length(here, q)), here)
+            stand = min(basemap.stands(i - 1), key=lambda q: basemap.way_length(here, q))
+            own = spots.choose(i, here, stand) if exact else None
+            t0, way_px = time.time(), basemap.way_length(here, own or stand)
+            await self.stand_by(i, own or stand, here, exact=bool(own))
             _, _, h, p = await self.locate()
             if p is None:
                 return
@@ -1248,7 +1300,12 @@ class Bot:
                     await self.face(way + d + off)
                     _, seen = await self.see("_nav")
                     if (seen["table_menu"] or seen["harvest_menu"]) and self.menu_table() == i:
+                        if t0 is not None:
+                            at = learned.in_building(self.last_pos, self.last_heading)
+                            self.learned_from(i, bool(own), time.time() - t0, way_px, at=basemap.body(*at), first=not side and not off)
                         return
+            if t0 is not None:
+                self.learned_from(i, bool(own), None, way_px)
             return await self.face(way + d)
         way = basemap.best_view(here)
         if way is not None:
@@ -1442,16 +1499,33 @@ class Bot:
         d, sf = learned.base_dir(), learned.safe()
         if d is None or (sf is not None and math.dist(learned.to_building(sf[:2], d), basemap.STORAGE) > 4):
             return False
-        stand, at = learned.to_map(basemap.STORAGE_FRONT, d), learned.to_map(basemap.STORAGE, d)
+        front, at = basemap.STORAGE_FRONT, learned.to_map(basemap.STORAGE, d)
         self.exactly = True
         try:
+            _, _, _, p = await self.locate()
+            here = learned.to_building(p, d) if p is not None else front
+            own = spots.choose("storage", here, front)
+            t0, far = time.time(), basemap.way_length(here, own or front)
+            stand = learned.to_map(own or front, d)
             await self.walk_in_room(stand, tol=0.9, max_steps=20)
-            for dy in (0, *GROW_ROOM_DOWN):  # a safe level, a nightstand sometimes only looking down a little
+            down, looked = 0, 0
+            # a safe level, a nightstand sometimes only looking down a little. What worked last times comes first
+            for dy in (*((spots.tilt(), None) if spots.tilt() else ()), 0, *GROW_ROOM_DOWN):
+                if dy is None:
+                    await self.level_camera()
+                    self.nightstand_tilted, down = False, 0
+                    continue
                 if dy:
                     self.nightstand_tilted = True
                     await self.tilt(dy)
+                    down += dy
+                looked += 1
                 seen = await self.prompt_at(prompt.SAFES, stand, at, "_nav", looks=3)
                 if seen and seen[1] == "open":
+                    spots.tilt_worked(down)
+                    if self.prompt_pose[0] is not None:
+                        self.learned_from("storage", bool(own), time.time() - t0, far,
+                                          at=learned.to_building(self.prompt_pose[0], d), first=looked == 1)
                     if sf is None and self.last_pos is not None:
                         print(f"  storage: found the {seen[0].replace('_', ' ')} by itself")
                         learned.teach_storage(self.last_pos, self.last_heading, seen[0])
