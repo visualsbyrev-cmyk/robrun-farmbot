@@ -6,6 +6,7 @@ import os
 import sys
 import time
 import unittest
+from unittest import mock
 
 import cv2
 
@@ -98,62 +99,115 @@ class TestNightstandWithRoom(unittest.TestCase):
                 # an undo click put the free slot of the top row under the banner from 03844 on
                 self.assertEqual(inventory.bag_summary(img)["free"], 43 if k < "03844" else 42, k)
 
-    def run_deposit(self, room):
-        """The morning's bag of 12 stacks. The game as measured: ctrl+click fills the first empty slot in view; with none in
-        view it swaps, and the stack turns up in the bag's next free slot. `room`: free slots at the end of the safe."""
+    def run_deposit(self, stacks, slots=27 * 6, drags=True, stubborn=False):
+        """The morning's bag of 12 stacks and a storage of `slots` slots holding `stacks` stacks (a number, or the slots that
+        are taken). The game as measured: ctrl+click fills the first empty slot in view; with none in view, or when the last
+        slot of the storage the mouse was on holds something (the middle of the screen when it opens), it swaps, and the stack
+        turns up in the bag's next free slot. stubborn: it always swaps."""
         start = cv2.imread(SHUFFLE["03808"])  # 12 stacks, the first slot empty
         hole = start[313:370, 1001:1058].copy()
         stack = start[142:199, 944:1001].copy()
+        taken = set(range(stacks)) if isinstance(stacks, int) else set(stacks)
 
         class Bot(farm.Bot):
             def __init__(s):
-                s.state, s.clicks, s.scrolls, s.down, s.room, s.fx = start.copy(), 0, 0, False, room, 1.0
+                s.state, s.clicks, s.swaps, s.dragged, s.top, s.fx = start.copy(), 0, 0, 0, 0, 1.0
                 s.safe_full, s.bag_after = False, None
+                s.mouse = s.slot(*inventory.safe_cell(4, 4))
+                s.draw()
 
             async def see(s, tag=""):
                 return s.state.copy(), {}
+
+            def slot(s, x, y):
+                return (s.top + round((y - inventory.BAG_Y0) / inventory.PITCH)) * 6 + round((x - inventory.SAFE_X0) / inventory.PITCH)
 
             def put(s, x, y, what):
                 s.state[y - 28:y + 29, x - 28:x + 29] = what
 
             def draw(s):
-                for c in range(6):
-                    s.put(*inventory.safe_cell(8, c), hole if s.down and c < s.room else stack)
+                for r in range(inventory.ROWS):
+                    for c in range(6):
+                        x, y = inventory.safe_cell(r, c)
+                        s.put(x, y, stack if s.slot(x, y) in taken or s.slot(x, y) >= slots else hole)
 
             async def click_at(s, x, y, **kw):
+                if not kw.get("modifiers"):
+                    s.mouse = s.slot(x, y)
+                    return
                 s.clicks += 1
                 free = [t for t in inventory.bag_slots(s.state) if t[4] == "empty"]
+                view = [i for i in range(s.top * 6, min(slots, (s.top + inventory.ROWS) * 6)) if i not in taken]
                 s.put(x, y, hole)
-                if s.down and s.room:
-                    s.room -= 1
+                if view and s.mouse not in taken and not stubborn:
+                    taken.add(view[0])
+                    s.mouse = None  # filling that very slot doesn't matter any more (09:26)
                     s.draw()
                 else:
+                    s.swaps += 1
                     s.put(free[0][2], free[0][3], stack)
+
+            async def drag_to(s, x0, y0, x1, y1, **kw):
+                if drags:
+                    assert s.slot(x1, y1) not in taken
+                    s.dragged += 1
+                    taken.add(s.slot(x1, y1))
+                    s.put(x0, y0, hole)
+                    s.draw()
 
             async def call(s, name, **args):
                 if name == "scroll":
-                    s.scrolls, s.down = s.scrolls + 1, True
+                    s.top = max(0, min(slots // 6 - inventory.ROWS, s.top + round(args["down"] * 0.4)))
+                    s.mouse = s.slot(args["x"], args["y"])
                     s.draw()
                 return None, ""
 
         bot = Bot()
-        return bot, asyncio.run(bot.deposit())
+        with mock.patch("asyncio.sleep", mock.AsyncMock()):
+            return bot, asyncio.run(bot.deposit()), taken
 
-    def test_room_further_down(self):
-        bot, moved = self.run_deposit(room=50)
-        self.assertFalse(bot.safe_full)
-        self.assertEqual(bot.bag_after["weed"], [])
-        self.assertEqual((moved, bot.clicks), (12, 12))
+    def test_empty_storage(self):
+        bot, moved, taken = self.run_deposit(0)
+        self.assertEqual((moved, bot.clicks, bot.swaps, bot.dragged, bot.top), (12, 12, 0, 0, 0))
+
+    def test_middle_slot_taken(self):
+        """2026-12-22 09:37: 34 stacks in a nightstand with room for 162, and the bot stopped with "storage is full"."""
+        for n in (29, 34, 48, 60, 100, 150):
+            bot, moved, taken = self.run_deposit(n)
+            self.assertFalse(bot.safe_full, n)
+            self.assertEqual((moved, bot.clicks, bot.swaps, bot.bag_after["weed"]), (12, 12, 0, []), n)
+            self.assertEqual(taken, set(range(n + 12)), n)  # no gaps
+
+    def test_room_in_the_middle(self):
+        """Older versions filled the end first: the gap above it is room as well."""
+        bot, moved, taken = self.run_deposit([i for i in range(162) if not 70 <= i < 90])
+        self.assertEqual((moved, bot.swaps, bot.safe_full), (12, 0, False))
+        bot, moved, taken = self.run_deposit([i for i in range(162) if not 70 <= i < 90], stubborn=True)
+        self.assertEqual((moved, bot.swaps, bot.safe_full), (12, 2, False))
+
+    def test_small_storage(self):
+        bot, moved, taken = self.run_deposit(40, slots=60)
+        self.assertEqual((moved, bot.swaps, bot.safe_full), (12, 0, False))
 
     def test_room_for_some(self):
-        bot, moved = self.run_deposit(room=5)
+        bot, moved, taken = self.run_deposit(157)
         self.assertTrue(bot.safe_full)
         self.assertEqual((moved, len(bot.bag_after["weed"])), (5, 7))
 
     def test_really_full(self):
-        bot, moved = self.run_deposit(room=0)
+        bot, moved, taken = self.run_deposit(162)
         self.assertTrue(bot.safe_full)
         self.assertEqual((moved, bot.clicks, len(bot.bag_after["weed"])), (0, 1, 12))
+
+    def test_ctrl_click_never_works(self):
+        """It goes on with the mouse: every stack dragged into an empty slot."""
+        bot, moved, taken = self.run_deposit(34, stubborn=True)
+        self.assertEqual((moved, bot.dragged, bot.swaps, bot.safe_full, bot.bag_after["weed"]), (12, 12, 2, False, []))
+
+    def test_nothing_works(self):
+        """With empty slots in view it's never called full: the bot would stop for the night."""
+        bot, moved, taken = self.run_deposit(34, stubborn=True, drags=False)
+        self.assertEqual((moved, bot.safe_full, len(bot.bag_after["weed"])), (0, False, 12))
 
 
 if __name__ == "__main__":

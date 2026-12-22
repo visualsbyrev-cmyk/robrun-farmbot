@@ -351,6 +351,14 @@ class TestRoomPath(unittest.TestCase):
             way = [(12.52, 16.28), *basemap.room_path((12.52, 16.28), b)]
             self.assertEqual(sum(basemap._past_ends(q, r) for q, r in zip(way, way[1:])), 0, way)
 
+    def test_not_along_the_pillar(self):
+        """2026-12-22 09:24: stuck on the pillar between tables 3 and 4, right on the old middle of the walkway."""
+        for a, b in (((16.3, 16.0), (18.9, 16.0)), ((12.52, 16.28), (18.9, 16.0)), ((18.9, 14.35), (16.3, 16.0)), ((16.3, 18.8), (18.9, 18.8))):
+            way = [a, *basemap.room_path(a, b)]
+            for q, r in zip(way, way[1:]):
+                self.assertFalse(basemap._through(q, r, (17.25, 15.3, 18.5, 16.4)), way)
+                self.assertFalse(basemap._through(q, r, (17.25, 18.5, 18.5, 19.2)), way)
+
     def test_there_is_a_way_out_from_beside_them(self):
         for a in ((19.2, 16.1), (19.5, 16.1), (15.23, 15.97), (20.4, 16.1), (15.2, 19.0), (16.6, 17.2)):
             for b in ((18.9, 20.4), (16.3, 12.8), (12.45, 16.55)):

@@ -643,27 +643,34 @@ class Bot:
         box came out). So anything other than weed turning up in the bag gets undone (our stack back out,
         their item back in) and the safe counts as full; so does a stack that just won't go in. Returns the
         number of stacks moved; self.safe_full says whether weed was left over."""
-        moved, full = 0, False
+        moved, full, stop = 0, False, False
         img = await self.settled_safe()
         if img is None:
             print("  safe screen not open")
             return 0
         img = await self._show_room(img)
-        swaps = 0
-        for _ in range(3):  # passes: a stack the first read missed still goes in (2026-12-16 03:10)
+        swaps, drag = 0, False
+        for _ in range(6):  # passes: a stack the first read missed still goes in (2026-12-16 03:10)
             weed = inventory.bag_summary(img)["weed"]
             if not weed:
                 break
             print(f"  depositing {len(weed)} weed stacks (ctrl+click, checking each)")
             for x, y in weed:
-                r, img = await self._deposit_one(img, x, y)
-                if r == "swapped":  # nothing went in: the part of the safe in view is full
-                    swaps += 1
+                if moved and not inventory.safe_empty_slot(img):  # that was the last slot in view
                     img = await self._show_room(img)
-                    if swaps < 4 and inventory.safe_empty_slot(img):
-                        continue
-                    print("  the game only swaps the stacks, and there's no empty slot further down: this safe is full")
-                    full = True
+                r, img = await self._deposit_one(img, x, y, drag)
+                if r == "swapped":  # nothing went in: our stack changed places with one of the safe's own
+                    swaps += 1
+                    img = await self._show_room(img, further=swaps == 1)
+                    if not inventory.safe_empty_slot(img):
+                        print("  the game only swaps the stacks, and there's no empty slot further down: this safe is full")
+                        full = True
+                        break
+                    if swaps < 4:
+                        drag = swaps > 1  # further down didn't help: put each stack into an empty slot by hand
+                        break  # the stacks are in other slots of the bag now: read it again
+                    print("  the stacks don't go in, although there's an empty slot")
+                    stop = True
                     break
                 if r == "ok":
                     swaps = 0
@@ -671,8 +678,9 @@ class Bot:
                     full = True
                     break
                 moved += 1
-            if full:
+            if full or stop:
                 break
+        room = inventory.safe_open(img) and inventory.safe_empty_slot(img) is not None
         try:  # the mouse off the items, into the bottom-left corner: the info box an item brings up covers bag slots
             for _ in range(2):  # (they then read as free). The game reads the real mouse, so a raw movement
                 await self.call("look", dx=-1500, dy=1500, duration=0.05)
@@ -684,25 +692,43 @@ class Bot:
         bag = inventory.bag_summary(img) if inventory.safe_open(img) else None
         left = bag["weed"] if bag else []
         print(f"  weed stacks still in bag: {len(left)}")
-        if full or left:
+        self.safe_full = full or bool(left) and not room  # with an empty slot in view it isn't full, whatever went wrong
+        if self.safe_full:
             print("  no room left in this safe for the rest of the weed")
-        self.safe_full = full or bool(left)
         self.bag_after = bag
         await self.call("press_key", keys="esc", mode="foreground")
         await asyncio.sleep(0.5)
         return moved
 
-    async def _show_room(self, img):
-        """Scroll the open safe down to its end when no empty slot is in view. The game's ctrl+click only looks for one in
-        the part that shows: with that full, it swaps our stack for one of the safe's own, whatever room there is below
-        (2026-12-21: called full at 4.0M with 9 free rows; scrolled down, the same clicks went in). Latest screenshot."""
-        if not inventory.safe_open(img) or not inventory.bag_summary(img)["weed"] or inventory.safe_empty_slot(img):
+    async def _show_room(self, img, further=False):
+        """Bring an empty slot of the open safe into view and put the game's mouse on it. Latest screenshot.
+        The game's ctrl+click only looks for room in the part that shows: with that full, it swaps our stack for one of the
+        safe's own, whatever room there is below (2026-12-21: called full at 4.0M with 9 free rows). And it does the same
+        when the last slot of the safe the mouse was on holds something, even with empty slots right there: the mouse is in
+        the middle of the screen when the safe opens, on row 5, column 5 (2026-12-22: called full with 34 stacks in it).
+        further: go on until that middle slot is empty too."""
+        if not inventory.safe_open(img) or not inventory.bag_summary(img)["weed"]:
             return img
+        mid = inventory.safe_cell(4, 4)
         x, y = inventory.safe_cell(4, 2)
         for _ in range(8):  # 30 notches weren't enough for a large nightstand, 60 were
+            slot = inventory.safe_empty_slot(img)
+            if slot and (not further or inventory.safe_cell_empty(img, *mid)):
+                break
             await self.call("scroll", x=round(x * self.fx), y=round(y * self.fx), down=10, mode="foreground")
-        await asyncio.sleep(0.4)
-        return await self._see_safe()
+            await asyncio.sleep(0.4)
+            img = await self._see_safe()
+        slot = inventory.safe_empty_slot(img)
+        if further and not slot:  # went past it: the room is higher up
+            for _ in range(8):
+                await self.call("scroll", x=round(x * self.fx), y=round(y * self.fx), down=-10, mode="foreground")
+            await asyncio.sleep(0.4)
+            return await self._show_room(await self._see_safe())
+        if slot and (further or not inventory.safe_cell_empty(img, *mid)):
+            await self.click_at(*slot, mode="foreground")
+            await asyncio.sleep(0.25)
+            img = await self._see_safe()
+        return img
 
     async def _see_safe(self):
         """A screenshot of the safe screen without one of the game's notices sliding over its top row."""
@@ -731,11 +757,13 @@ class Bot:
         img, _ = await self.see("_safe")
         return img if inventory.safe_open(img) else None
 
-    async def _deposit_one(self, before, x, y):
+    async def _deposit_one(self, before, x, y, drag=False):
         """One weed stack from bag slot (x, y) into the open safe. ("ok" | "swapped" | "full", latest screenshot).
-        swapped: the slot is empty, but the bag holds as many stacks as before."""
+        swapped: the slot is empty, but the bag holds as many stacks as before. drag: no ctrl+click, straight into an
+        empty slot with the mouse."""
         others0 = inventory.other_items(before)
-        for attempt in range(2):
+        img = before
+        for attempt in range(0 if drag else 2):
             await self.click_at(x, y, mode="foreground", modifiers="transfer")
             await asyncio.sleep(0.4)
             img = await self._see_safe()
@@ -761,11 +789,11 @@ class Bot:
         if target is None:
             print("  the stack didn't go in and the safe has no empty slot in view")
             return "full", img
-        print(f"  ctrl+click didn't take: dragging the stack to safe slot {target}")
+        print(f"  ctrl+click doesn't work: dragging the stack to safe slot {target}")
         await self.drag_to(x, y, target[0], target[1], mode="foreground")
         await asyncio.sleep(0.4)
-        img, _ = await self.see("_safe")
-        return ("ok" if not inventory.weed_at(img, x, y) else "full"), img
+        img = await self._see_safe()
+        return ("ok" if not inventory.weed_at(img, x, y) else "swapped"), img
 
     async def _undo_swap(self, before, after, came_out, others0):
         """Undo a swap: take our weed back out of the safe (it sits where their item was), then put their
@@ -2026,6 +2054,8 @@ class Bot:
             if self.bag_after and self.bag_after["free"] < self.min_free:
                 raise SystemExit("Your safe is full and so is your bag, so the bot stopped. Empty the safe, "
                                  "then press Start farming again.")
+        elif self.bag_after and self.bag_after["weed"] and self.bag_after["free"] < self.min_free:
+            return False  # it has room, but the weed didn't go in: another try, a full bag can't harvest
         if getattr(self, "tilt_owed", False):
             self.tilt_owed = False
             await self.tilt(SAFE_TILT)
@@ -2593,6 +2623,7 @@ async def main(a):
                                                  "to Harvest on a grow table.")
                             continue
                         no_start = 0
+                        no_icons = 0.0  # that sign was right
                         harvests += 1
                         carrying = True
                         if room:
@@ -2613,7 +2644,13 @@ async def main(a):
                         await bot.wait_harvest(a.harvest_wait, early_exit=a.fast_harvest, t0=t_press)
                         if room and sched.check_after(tid, time.time()):  # were all its bushes ripe? The others need their own time
                             parts = await bot.read_growth(tid)
-                            if parts and sched.after_harvest(tid, time.time(), parts):
+                            if not parts:
+                                sched.tables[tid].sure = False  # look again soon
+                                if await bot.wait_ripe(1.5):  # more of its bushes got ripe meanwhile: Harvest is lit again
+                                    since_check += 1
+                                    target = tid
+                                    continue
+                            elif sched.after_harvest(tid, time.time(), parts):
                                 sched.save(SCHED_PATH)
                                 if sched.tables[tid].rest:
                                     print(f"  table {tid}: some bushes weren't ripe yet, {how_far(parts)}, "

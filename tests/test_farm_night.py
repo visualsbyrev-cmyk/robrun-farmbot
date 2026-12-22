@@ -59,13 +59,14 @@ class Night(World):
         self.sparks = sparks  # how often a green spark over a clock makes one picture look like there's a ready sign
         # a switch box or a fan sticks out into the walkway at the table ends, and there's no sliding along it
         self.props = [b for x0, y0, x1, y1 in basemap.ROWS for b in ((x0 - 0.1, y0 - 0.3, x0 + 0.4, y0), (x1 - 0.3, y0 - 0.3, x1 + 0.4, y1),
-                                                                     (17.35, y0 - 0.2, 17.85, y0))] if props else []
+                                                                     (17.55, y0 - 0.85, 18.2, y0))] if props else []
 
     def move(self, dist, way):
         a = math.radians(self.h - self.d + way)
         for _ in range(int(dist / 0.05)):
             ahead = self.pos[0] + 0.35 * math.sin(a), self.pos[1] + 0.35 * math.cos(a)
-            if not any(basemap._through(self.pos, ahead, box) for box in self.props):
+            x, y = self.pos
+            if not any(basemap._through(self.pos, ahead, b) for b in self.props if not (b[0] < x < b[2] and b[1] < y < b[3])):
                 super().move(0.0501, way)
 
     @property

@@ -21,9 +21,13 @@ BODY = 0.3                 # the player's own half width
 # What stands at both ends of a table row once there are upgrades: a fan, a switch box. It sticks out into the walkway
 # (2026-12-22: stuck there seven times in ten minutes; everywhere else on the way nothing was in the way).
 ENDS = [e for x0, y0, x1, y1 in ROWS for e in ((x0 - 0.2, y0 - 0.35, x0 + 0.5, y1 + 0.35), (x1 - 0.5, y0 - 0.35, x1 + 0.5, y1 + 0.35))]
+# The pillars between the two tables of a row stick out as well (from a map of every step of that night: nobody gets through
+# there above y 15.3 and 18.4).
+ENDS += [(17.55, 15.5, 18.2, 16.45), (17.55, 18.75, 18.2, 19.25)]
+LANES = (21.6, 18.2, 14.9, 12.3)   # the middle of what's left of each walkway
 # Corners to turn at: round the ends of each table row, in the walkways in front of the tables, and the foot of the stairs.
 CORNERS = [(x, y) for _, y0, _, y1 in ROWS for x in (14.65, 20.7) for y in (y0 - 0.75, y1 + 0.75)] \
-    + [(x, y) for x in (16.4, 18.8) for y in (18.2, 15.2)] + [(22.4, 18.0), (23.2, 16.6)]
+    + [(x, y) for x in (16.3, 18.9) for y in LANES[1:3]] + [(22.4, 18.0), (23.2, 16.6)]
 STAIRS = (23.5, 13.4)      # half way up, in front of the door
 
 
@@ -170,14 +174,14 @@ def _off_the_edge(way):
     walkway instead. (2026-12-22 07:51: 4 px along the edge, stuck on what sticks out there: a switch box, a fan.)"""
     out = [way[0]]
     for a, b in zip(way, way[1:]):
-        mid = min(WALKWAYS, key=lambda w: abs(w - (a[1] + b[1]) / 2))
+        mid = min(LANES, key=lambda w: abs(w - (a[1] + b[1]) / 2))
         long_, to = abs(b[0] - a[0]), 1 if b[0] > a[0] else -1
         beside_ = min(max(a[0], b[0]), ROWS[0][2]) - max(min(a[0], b[0]), ROWS[0][0])  # px of it next to the tables
         near = min((v for v in (max(y0 - p[1], p[1] - y1) for _, y0, _, y1 in ROWS for p in (a, b)) if v > -0.2), default=9)
         if beside_ > 1.6 and near < 0.75 and max(abs(a[1] - mid), abs(b[1] - mid)) < 1.3:
             side = min(0.8, 0.35 * long_)
             via = [(a[0] + to * side, mid), (b[0] - to * side, mid)]
-            if all(clear(p, q) for p, q in zip((a, *via), (*via, b))):
+            if all(clear(p, q) and not _past_ends(p, q) for p, q in zip((a, *via), (*via, b))):
                 out += via
         out.append(b)
     return out[1:]

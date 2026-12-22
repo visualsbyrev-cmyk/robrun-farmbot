@@ -40,6 +40,8 @@ class TestWeedOnly(unittest.TestCase):
         mid[313:370, 681:738] = after[370:427, 681:738]
 
         class Bot(farm.Bot):
+            fx = 1.0
+
             def __init__(s):
                 s.state, s.clicks, s.safe_full, s.bag_after = before, [], False, None
 
@@ -47,6 +49,8 @@ class TestWeedOnly(unittest.TestCase):
                 return s.state, {}
 
             async def click_at(s, x, y, **kw):
+                if not kw.get("modifiers"):
+                    return  # only puts the mouse on an empty slot
                 s.clicks.append((x, y))
                 s.state = {1: after, 2: mid, 3: before}.get(len(s.clicks), s.state)
 
@@ -69,6 +73,8 @@ class TestWeedOnly(unittest.TestCase):
         two[142:199, 887:944] = empty       # second one too
 
         class Bot(farm.Bot):
+            fx = 1.0
+
             def __init__(s):
                 s.state, s.clicks, s.safe_full, s.bag_after = before, [], False, None
 
@@ -76,6 +82,8 @@ class TestWeedOnly(unittest.TestCase):
                 return s.state, {}
 
             async def click_at(s, x, y, **kw):
+                if not kw.get("modifiers"):
+                    return  # only puts the mouse on an empty slot
                 s.clicks.append((x, y))
                 s.state = {1: one, 2: two}.get(len(s.clicks), s.state)
 
@@ -109,6 +117,8 @@ class TestSettledRead(unittest.TestCase):
         seq = [f[0], f[1], f[1]]
 
         class Bot(farm.Bot):
+            fx = 1.0
+
             def __init__(s):
                 pass
 
@@ -124,19 +134,23 @@ class TestSettledRead(unittest.TestCase):
         empty = f[4][313:370, 1001:1058]
         last = f[4].copy()
         last[142:199, 1058:1115] = empty  # the last stack gone too
-        states = [f[1], f[1], f[2], f[3], f[4], last]  # 2 settle reads, then one frame per click
+        states = [f[1], f[1], f[2], f[3], f[4], last]  # the reads before the first click, then one frame per click
 
         class Bot(farm.Bot):
+            fx = 1.0
+
             def __init__(s):
                 s.i, s.clicks, s.safe_full, s.bag_after = 0, [], False, None
 
             async def see(s, tag=""):
                 img = states[min(s.i, len(states) - 1)]
-                if s.i < 2:
+                if s.i < 1:
                     s.i += 1
                 return img, {}
 
             async def click_at(s, x, y, **kw):
+                if not kw.get("modifiers"):
+                    return  # only puts the mouse on an empty slot
                 s.clicks.append((x, y))
                 s.i += 1
 
@@ -174,6 +188,8 @@ class TestFullMainSafe(unittest.TestCase):
         states = [before, before, after, done]
 
         class Bot(farm.Bot):
+            fx = 1.0
+
             def __init__(s):
                 s.i, s.clicks, s.safe_full, s.bag_after = 0, [], False, None
 
@@ -184,6 +200,8 @@ class TestFullMainSafe(unittest.TestCase):
                 return img, {}
 
             async def click_at(s, x, y, **kw):
+                if not kw.get("modifiers"):
+                    return  # only puts the mouse on an empty slot
                 s.clicks.append((x, y))
 
             async def call(s, name, **args):
