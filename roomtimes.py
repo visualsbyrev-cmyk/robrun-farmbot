@@ -157,6 +157,7 @@ class RoomTimes:
             self.probe = table_id
         x.harvests = (x.harvests + [t])[-15:]
         x.retry, x.tries, x.blind, x.missing, x.seen = 0.0, 0, 0, 0.0, 0.0
+        x.bar = None  # a reading from before this harvest says nothing about what grows now
 
     def saw_icon(self, p, facing, t):
         """A ready icon is in view while nothing is due: whose? If one of the tables ahead is due any moment it's that

@@ -47,6 +47,20 @@ class TestNeighboursBar(unittest.TestCase):
         self.assertIsNone(s.neighbours_bar(2, now, 0.3))
 
 
+class TestReadingAcrossAHarvest(unittest.TestCase):
+    def test_two_readings_with_a_harvest_in_between(self):
+        """17:38: 53% before the harvest and 87% after it read as a table that takes 117 minutes instead of 30."""
+        now = time.time()
+        s = roomtimes.RoomTimes()
+        for t in s.tables.values():
+            t.harvests, t.takes = [now - 56 * 60], 30.2 * 60
+        s.grown(4, now - 40 * 60, 0.53)
+        s.harvested(4, now - 26 * 60)
+        s.grown(4, now, 0.87)
+        self.assertAlmostEqual(s.grow_time(4) / 60, 30, delta=1)
+        self.assertAlmostEqual((s.due_time(4) - now) / 60, 4, delta=1)
+
+
 @unittest.skipUnless(os.path.exists(ERROR), "local fixtures not present")
 class TestErrorScreen(unittest.TestCase):
     def test_seen_on_the_error_and_nowhere_else(self):
