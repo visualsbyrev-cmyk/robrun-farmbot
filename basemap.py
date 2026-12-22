@@ -18,8 +18,12 @@ import math
 ROWS = [(15.4, 19.25, 19.8, 19.95), (15.4, 16.45, 19.8, 17.1), (15.4, 13.2, 19.8, 13.9)]
 WALLS = [((22.2, 7.0), (22.2, 16.9))]
 BODY = 0.3                 # the player's own half width
-# Corners to turn at: round the ends of each table row, and the foot of the stairs.
-CORNERS = [(x, y) for _, y0, _, y1 in ROWS for x in (14.65, 20.5) for y in (y0 - 0.75, y1 + 0.75)] + [(22.4, 18.0), (23.2, 16.6)]
+# What stands at both ends of a table row once there are upgrades: a fan, a switch box. It sticks out into the walkway
+# (2026-12-22: stuck there seven times in ten minutes; everywhere else on the way nothing was in the way).
+ENDS = [e for x0, y0, x1, y1 in ROWS for e in ((x0 - 0.2, y0 - 0.35, x0 + 0.5, y1 + 0.35), (x1 - 0.5, y0 - 0.35, x1 + 0.5, y1 + 0.35))]
+# Corners to turn at: round the ends of each table row, in the walkways in front of the tables, and the foot of the stairs.
+CORNERS = [(x, y) for _, y0, _, y1 in ROWS for x in (14.65, 20.7) for y in (y0 - 0.75, y1 + 0.75)] \
+    + [(x, y) for x in (16.4, 18.8) for y in (18.2, 15.2)] + [(22.4, 18.0), (23.2, 16.6)]
 STAIRS = (23.5, 13.4)      # half way up, in front of the door
 
 
@@ -120,13 +124,22 @@ def clear(a, b):
     return True
 
 
+def _past_ends(a, b):
+    """How many of the things at the row ends the way from a to b would touch. Starting or ending beside one is fine."""
+    n = 0
+    for x0, y0, x1, y1 in ENDS:
+        gap = min([BODY, *(max(x0 - p[0], p[0] - x1, y0 - p[1], p[1] - y1) - 0.02 for p in (a, b))])
+        n += gap > -0.3 and _through(a, b, (x0 - gap, y0 - gap, x1 + gap, y1 + gap)) or gap <= -0.3
+    return n
+
+
 def room_path(a, b, trouble=()):
     """Points to walk through from a to b, b last. Just [b] when nothing is in between. trouble: [(place, px)], where
     the bot tends to get stuck and how long a detour round it may be (spots.py). Not the ones we start or end at."""
     trouble = [(q, px) for q, px in trouble if min(math.dist(q, a), math.dist(q, b)) > 0.7]
 
     def extra(p, q):
-        return sum(px for at, px in trouble if beside(at, p, q))
+        return sum(px for at, px in trouble if beside(at, p, q)) + 3.0 * _past_ends(p, q)
     if clear(a, b) and not extra(a, b):
         return _off_the_edge([tuple(a), tuple(b)])
     round_ = [(at[0] + x, at[1] + y) for at, _ in trouble for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y]

@@ -346,6 +346,17 @@ class TestRoomPath(unittest.TestCase):
                     if min(math.dist((x, y), a), math.dist((x, y), b)) > 1.1 and 15.0 < x < 19.8:
                         self.assertGreater(basemap.nearest((x, y))[0][0], 0.75, (a, b, way))
 
+    def test_round_what_stands_at_the_row_ends(self):
+        for b in ((16.3, 16.0), (18.9, 16.0), (16.3, 17.55), (18.9, 18.8), (16.3, 14.35)):
+            way = [(12.52, 16.28), *basemap.room_path((12.52, 16.28), b)]
+            self.assertEqual(sum(basemap._past_ends(q, r) for q, r in zip(way, way[1:])), 0, way)
+
+    def test_there_is_a_way_out_from_beside_them(self):
+        for a in ((19.2, 16.1), (19.5, 16.1), (15.23, 15.97), (20.4, 16.1), (15.2, 19.0), (16.6, 17.2)):
+            for b in ((18.9, 20.4), (16.3, 12.8), (12.45, 16.55)):
+                way = [a, *basemap.room_path(a, b)]
+                self.assertTrue(all(basemap.clear(q, r) for q, r in zip(way, way[1:])), way)
+
     def test_unknown_direction_walks_straight_as_before(self):
         with mock.patch.object(learned, "base_dir", lambda: None):
             self.assertEqual(learned.room_path((1, 2), (3, 4)), [(3, 4)])

@@ -57,7 +57,8 @@ class Night(World):
         self.spot, self.luck = None, False
         self.bars = True  # the bar on a table's own screen can be read
         # a switch box or a fan sticks out into the walkway at the table ends, and there's no sliding along it
-        self.props = [(x - 0.15, y0 - 0.3, x + 0.35, y0) for x0, y0, x1, y1 in basemap.ROWS for x in (x0, 17.5)] if props else []
+        self.props = [b for x0, y0, x1, y1 in basemap.ROWS for b in ((x0 - 0.1, y0 - 0.3, x0 + 0.4, y0), (x1 - 0.3, y0 - 0.3, x1 + 0.4, y1),
+                                                                     (17.35, y0 - 0.2, 17.85, y0))] if props else []
 
     def move(self, dist, way):
         a = math.radians(self.h - self.d + way)
