@@ -337,7 +337,7 @@ def nightstand():
 def teach_storage(p, heading, kind=None):
     """An explicit Teach replaces the old destination and its approach route."""
     _D.pop("nightstand_pose", None)
-    if kind == "large_nightstand":
+    if kind and kind.endswith("nightstand"):
         _D["nightstand_pose"] = [round(p[0], 1), round(p[1], 1), round(heading, 1)]
     _D.pop("safe_samples", None)
     _D.pop("safe_routes", None)

@@ -33,19 +33,34 @@ SAFE_HEADERS = {  # header of the safe panel, top left of the safe screen (grey 
 }
 
 
+# "SMALL NIGHTSTAND" and "MEDIUM NIGHTSTAND" are read word by word: the size from the safes' headers
+NIGHTSTAND_WORD = SAFE_HEADERS["large_nightstand"][:, 39:]
+HEADER_SIZES = {"small": SAFE_HEADERS["small_safe"][:, :38], "medium": SAFE_HEADERS["medium_safe"][:, :48],
+                "large": SAFE_HEADERS["large_nightstand"][:, :37]}
+
+
 def safe_kind(img):
-    """Which safe's screen is open ("small_safe", "medium_safe", "large_safe"), or None."""
+    """Which storage's screen is open ("small_safe" ... "large_nightstand"), or None."""
     g = cv2.cvtColor(img[100:145, 430:610], cv2.COLOR_BGR2GRAY)
     best, best_s = None, 0.8
     for k, t in SAFE_HEADERS.items():
         s = cv2.minMaxLoc(cv2.matchTemplate(g, t, cv2.TM_CCOEFF_NORMED))[1]
         if s >= best_s:
             best, best_s = k, s
+    if best in (None, "large_nightstand"):  # (the whole title also fits MEDIUM NIGHTSTAND well)
+        _, s, _, (x, _) = cv2.minMaxLoc(cv2.matchTemplate(g, NIGHTSTAND_WORD, cv2.TM_CCOEFF_NORMED))
+        if s >= 0.8:  # some nightstand is open, whatever its size reads as: that alone makes E dangerous
+            def score(t):
+                roi = g[:, max(0, x - t.shape[1] - 8):x + 4]
+                if roi.shape[1] < t.shape[1]:
+                    return 0.0
+                return cv2.minMaxLoc(cv2.matchTemplate(roi, t, cv2.TM_CCOEFF_NORMED))[1]
+            best = max(HEADER_SIZES, key=lambda k: score(HEADER_SIZES[k])) + "_nightstand"
     return best
 
 
 def safe_open(img) -> bool:
-    """A safe's panel is showing (small, medium or large). While it is, E means TAKE ALL."""
+    """A safe's panel is showing (a safe or a nightstand, any size). While it is, E means TAKE ALL."""
     return safe_kind(img) is not None
 
 
@@ -274,10 +289,12 @@ DOOR_THRESH = 0.70
 
 
 def safe_prompt(img) -> bool:
-    """The 'LARGE SAFE  [E] Open' prompt is showing: pressing E now opens the safe."""
+    """A storage's prompt says Open (a safe or a nightstand, any size): pressing E now opens it."""
     import prompt
-    return (_present(img, SAFE_MENU, (700, 400, 960, 520), 0.8)
-            or prompt.nightstand_open_prompt(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)))
+    if _present(img, SAFE_MENU, (700, 400, 960, 520), 0.8):
+        return True
+    head, btn = prompt.read(img)
+    return head in prompt.SAFES and btn == "open"
 
 
 def find_safe_door(img):

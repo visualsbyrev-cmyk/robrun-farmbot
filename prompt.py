@@ -29,20 +29,57 @@ SLACK = 3          # px of search around each spot
 THRESH = 0.81
 LEAD = 0.05        # the best word must be this far ahead of the next one ("Open" and "Close" must never mix up)
 TAIL_MAX = 20      # bright px allowed right after a word (real prompts: 0; GROW TABLE: >= 210)
-SAFES = ("small_safe", "medium_safe", "large_safe", "large_nightstand")
+NIGHTSTANDS = ("small_nightstand", "medium_nightstand", "large_nightstand")
+SAFES = ("small_safe", "medium_safe", "large_safe", *NIGHTSTANDS)   # everything the bot can put weed in
 SOFT = {id(t): cv2.GaussianBlur(t, (0, 0), 0.7) for t in (*HEADERS.values(), *BUTTONS.values())}
 NIGHTSTAND = _t("large_nightstand")
 NIGHTSTAND_NATIVE = _t("nightstand_native")
+# A nightstand's title is two words, read one by one: the size (cut from the safes' titles) and NIGHTSTAND
+SIZES = {"small": HEADERS["small_safe"][:, :38], "medium": HEADERS["medium_safe"][:, :47], "large": NIGHTSTAND_NATIVE[:, :37]}
+NIGHTSTAND_WORDS = [t[:, 39:] for t in (NIGHTSTAND_NATIVE, NIGHTSTAND)]
+WORD_THRESH = 0.80
+
+
+def _word(g, templates, x0, x1):
+    """Best (score, x) of a title word that starts between x0 and x1, as drawn or a little softened."""
+    h, w = templates[0].shape
+    y = HEAD_AT[1]
+    roi = g[y - 10:y + h + 10, x0:x1 + w]
+    best = (0.0, 0)
+    for t in templates:
+        for v in (t, cv2.GaussianBlur(t, (0, 0), 0.7)):
+            _, s, _, loc = cv2.minMaxLoc(cv2.matchTemplate(roi, v, cv2.TM_CCOEFF_NORMED))
+            best = max(best, (float(s), x0 + loc[0]))
+    return best
+
+
+def nightstand_size(g):
+    """"small", "medium" or "large" when the prompt's title is a nightstand's, else None."""
+    x = HEAD_AT[0]
+    s, at = _word(g, NIGHTSTAND_WORDS, x + 25, x + 65)
+    if s < WORD_THRESH:
+        return None
+    found = {}
+    for k, t in SIZES.items():  # the size stands right before the word
+        start = at - t.shape[1] - 2
+        found[k] = _word(g, [t], max(0, start - 5), start + 6)[0]
+    k = max(found, key=found.get)
+    return k if found[k] >= WORD_THRESH else None
 
 
 def nightstand_open_prompt(g):
-    """Allow for a small shift in the HUD, but require both the title and Open."""
+    """Which nightstand's prompt says Open ("small_nightstand", ...), or None. Allows for a small shift in the HUD,
+    but requires both the title and Open."""
     def matches(template, x, y, threshold):
         h, w = template.shape
         roi = g[y-10:y+h+10, x-14:x+w+14]
         return cv2.minMaxLoc(cv2.matchTemplate(roi, template, cv2.TM_CCOEFF_NORMED))[1] >= threshold
-    return (matches(BUTTONS["open"], *BTN_AT, 0.77)
-            and (matches(NIGHTSTAND_NATIVE, *HEAD_AT, 0.88) or matches(NIGHTSTAND, *HEAD_AT, 0.80)))
+    if not matches(BUTTONS["open"], *BTN_AT, 0.77):
+        return None
+    size = nightstand_size(g)
+    if size is None and (matches(NIGHTSTAND_NATIVE, *HEAD_AT, 0.88) or matches(NIGHTSTAND, *HEAD_AT, 0.80)):
+        size = "large"
+    return size and f"{size}_nightstand"
 
 
 def _best(g, words, at):
@@ -73,8 +110,10 @@ def read(img):
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     head, _ = _best(g, HEADERS, HEAD_AT)
     btn, _ = _best(g, BUTTONS, BTN_AT)
-    if head is None and nightstand_open_prompt(g):
-        return "large_nightstand", "open"
+    if head is None:
+        stand = nightstand_open_prompt(g)
+        if stand:
+            return stand, "open"
     return head, btn
 
 

@@ -78,8 +78,8 @@ class Night(World):
         x, y = basemap.STORAGE
         d = math.dist(self.pos, (x, y))
         off = abs((math.degrees(math.atan2(x - self.pos[0], y - self.pos[1])) - (self.h - self.d) + 180) % 360 - 180)
-        low = self.storage == "large_nightstand"
-        if d < 1.4 and off < 25 and (100 <= self.tilted <= 500 if low else abs(self.tilted) < 150):
+        lo, hi = {"large_nightstand": (100, 500), "medium_nightstand": (300, 650), "small_nightstand": (480, 750)}.get(self.storage, (-150, 150))
+        if d < 1.4 and off < 25 and lo <= self.tilted <= hi:  # (how low the smaller ones are is a guess: never seen yet)
             return self.storage, "open"
         return super().prompt()  # the house's doors and nightstands
 
@@ -262,7 +262,7 @@ class TestNight(unittest.TestCase):
                     mock.patch.object(farm.inventory, "safe_open", lambda img: w.screen is not None), \
                     mock.patch.object(farm.inventory, "safe_prompt", lambda img: w.prompt()[0] is not None), \
                     mock.patch.object(farm.prompt, "read", lambda img: w.prompt()), \
-                    mock.patch.object(farm.inventory, "safe_kind", lambda img: "large_nightstand"), \
+                    mock.patch.object(farm.inventory, "safe_kind", lambda img: w.storage or "large_nightstand"), \
                     mock.patch.object(farm.prompt, "cabinet_right_of_aim", lambda img: False), contextlib.redirect_stdout(out):
                 try:
                     asyncio.run(farm.main(argparse.Namespace(**{**ARGS, **args})))
@@ -345,6 +345,15 @@ class TestNight(unittest.TestCase):
         self.assertNotEqual(self.why, "morning")
         self.assertEqual(sum(w.safes.values()), 0)
         self.assertFalse(any(w.open.values()))
+
+    def test_any_storage_in_the_grow_room(self):
+        for seed, kind in enumerate(("small_safe", "medium_safe", "small_nightstand", "medium_nightstand")):
+            w = self.night(Night(90 * seed + 10, (17.6, 15.4), storage=kind, seed=seed, hours=4))
+            self.assertEqual(self.why, "morning", (kind, self.said[-2000:]))
+            self.assertGreater(w.stored, 0, kind)
+            self.assertIn("found the " + kind.replace("_", " "), self.said)
+            self.assertEqual(self.left.get("nightstand_pose") is not None, kind.endswith("nightstand"))
+            self.assertGreater(self.rate(w, 60.3 * MIN), 0.8, kind)
 
     def test_no_storage_yet_farms_on_until_the_bag_is_full(self):
         w = self.night(Night(56, (17.6, 15.4), storage=None, seed=10, hours=3))

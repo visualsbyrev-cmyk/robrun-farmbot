@@ -21,7 +21,7 @@ class TestNightstandRoute(unittest.IsolatedAsyncioTestCase):
         bot.tilt=AsyncMock()
         bot.no_rush = False
         with patch.object(learned,'nightstand',return_value=True), patch.object(learned,'safe',return_value=None):
-            with self.assertRaisesRegex(SystemExit,'Nightstand'):  # (not this PC's own saved base: the test's)
+            with self.assertRaisesRegex(SystemExit,'nightstand'):  # (not this PC's own saved base: the test's)
                 await bot.goto_safe()
         bot.tilt.assert_not_called()
 
@@ -29,7 +29,7 @@ class TestNightstandRoute(unittest.IsolatedAsyncioTestCase):
         bot = object.__new__(farm.Bot)
         img = np.zeros((804,1430,3),np.uint8)
         short = (img,None,-134,(13.78,18.02))
-        bot.face = AsyncMock(side_effect=[short,short]+[short]*15)
+        bot.face = AsyncMock(side_effect=[short,short]+[short]*20)
         bot.call = AsyncMock()
         bot.tilt = AsyncMock()
         self.assertFalse(await bot.align_nightstand((13.4,17.8),-133.1))

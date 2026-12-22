@@ -40,13 +40,13 @@ your harvests and your safe's value. Clicks go straight through it. On the app's
 turns it off and **Move** lets you drag it anywhere on the game (press **Done** when it's where you want it).
 
 **Nothing to set up.** Every grow room is built the same inside, so when you press Start in yours the bot sees which way
-the base faces and knows where the six tables and your safe or Large Nightstand stand. A new wipe or a new base needs
+the base faces and knows where the six tables and your safe or nightstand (small, medium or large) stand. A new wipe or a new base needs
 nothing either. Between rounds it opens each table's own screen once and reads the bar on its plants, so it knows to the
 minute when that table is ready, whatever Fan, Water Pump or UV Lamp you have. Then it waits next to the one that's
 ready next. If it ever can't find your storage, stop the bot, stand right in
 front of it so its prompt shows, and press **Base > Show it my storage**.
 
-**Safes or Large Nightstands in your house?** Turn on **Base > House safes**. When the grow room's storage **and** the
+**Safes or nightstands in your house?** Turn on **Base > House safes**. When the grow room's storage **and** the
 bag are full, the bot takes the weed there: two places in the living room, five in the garage. Nothing to record or set up: every house is built the same, so it
 already knows the way. It **closes every door behind it** and checks on screen that it's shut before it moves on
 (an open door lets raiders in), finds out on the first trip which places you use, fills them one after the other

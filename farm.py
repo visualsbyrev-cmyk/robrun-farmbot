@@ -39,6 +39,7 @@ WALK_STEP = 0.45        # seconds of W per step
 MAX_HOLD = 1.5          # s: longest W hold before looking again (once the walking speed is learned)
 MAIN_RECHECK = 2 * 3600 # s: once the main safe was full, go straight to the other safes for this long
 STORAGE_DOWN = (220, 180)  # tilts (one after the other) that bring a nightstand's prompt into view
+GROW_ROOM_DOWN = (*STORAGE_DOWN, 160)  # in the grow room one more, for a small nightstand
 STORAGE_MIN_FREE = 3    # the house trip only with the bag full: fewer free slots than this (player's rule)
 LOOKAHEAD = 3.0         # px: follow_path aims at the path this far ahead instead of stopping at each point
 COUNTS_PER_DEG = 19.4   # mouse counts per degree of camera turn (measured: 700 counts = 36 deg on the minimap/compass)
@@ -1347,7 +1348,7 @@ class Bot:
             img, _, h, p = await self.face(facing)
             if inventory.safe_open(img):
                 return True
-            if prompt.read(img) == ("large_nightstand", "open"):
+            if inventory.safe_prompt(img):
                 return await self.open_safe_here()
             if p is None or h is None or abs((h-facing+180)%360-180) > 12:
                 return False
@@ -1385,7 +1386,7 @@ class Bot:
             await self.call("hold_key", keys=key, seconds=min(0.32, dist*0.19))
             await asyncio.sleep(0.22)
         # Look across the shorter cabinet without stepping past it into the workbench.
-        for dy in (0, 220, 180):
+        for dy in (0, *GROW_ROOM_DOWN):
             if dy:
                 self.nightstand_tilted = True
                 await self.tilt(dy)
@@ -1393,7 +1394,7 @@ class Bot:
                 img, _, _, _ = await self.face(facing + offset)
                 if inventory.safe_open(img):
                     return True
-                if prompt.read(img) == ("large_nightstand", "open"):
+                if inventory.safe_prompt(img):
                     return await self.open_safe_here()
         return False
 
@@ -1403,7 +1404,7 @@ class Bot:
         import math
         for stand, at in learned.storage_spots():
             await self.walk_in_room(stand, tol=0.7, max_steps=20)
-            for dy in (0, 220, 180):
+            for dy in (0, *GROW_ROOM_DOWN):
                 if dy:
                     self.nightstand_tilted = True
                     await self.tilt(dy)
@@ -1445,7 +1446,7 @@ class Bot:
         self.exactly = True
         try:
             await self.walk_in_room(stand, tol=0.9, max_steps=20)
-            for dy in (0, *STORAGE_DOWN):  # a safe level, a nightstand sometimes only looking down a little
+            for dy in (0, *GROW_ROOM_DOWN):  # a safe level, a nightstand sometimes only looking down a little
                 if dy:
                     self.nightstand_tilted = True
                     await self.tilt(dy)
@@ -1534,7 +1535,7 @@ class Bot:
         if self.no_rush:
             return False
         if learned.nightstand():
-            raise SystemExit("Couldn't open your Large Nightstand. Check that nothing stands in front of it. If it isn't in "
+            raise SystemExit("Couldn't open your nightstand. Check that nothing stands in front of it. If it isn't in "
                              "its usual corner, stand in front of it and press Teach on the Base tab.")
         print("  nav: map route didn't reach the safe, falling back to searching")
         await self.tilt(-SAFE_TILT)
@@ -2003,7 +2004,7 @@ class Bot:
                 break
             await self.level_camera()
         if key and (seen or not known):
-            learned.house_slot(key, bool(seen), low=bool(seen) and seen[0] == "large_nightstand")
+            learned.house_slot(key, bool(seen), low=bool(seen) and seen[0] in prompt.NIGHTSTANDS)
         try:
             return await self.store_in_front(sf, seen)
         finally:
