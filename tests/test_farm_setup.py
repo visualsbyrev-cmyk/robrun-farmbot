@@ -151,6 +151,17 @@ class TestPicks(unittest.TestCase):
         self.assertFalse([i for i, x in room.s.tables.items() if x.real])
         self.assertAlmostEqual(room.s.grow_time(1) / M, 53, delta=1)
 
+    def test_all_harvested_in_one_round(self):
+        """One table's real time is known already; the next one's bar fits that one too. It's still its own."""
+        s, now = RoomTimes(), 1_800_000_000.0
+        for i in s.tables:
+            s.tables[i].harvests = [now - 20 * M - 10 * i]
+        s.plan(same(60.2), now)
+        s.tables[4].takes = 30.1 * M
+        self.assertIsNone(s.neighbours_bar(3, now, 0.67))
+        s.tables[3].harvests = [now - 50 * M]  # harvested in another round: then it can't be table 3's
+        self.assertEqual(s.neighbours_bar(3, now, 0.67), 4)
+
     def test_news_once(self):
         room = Room(same(44.55), same(60.2), 1, known=True).run(3)
         self.assertIn("really takes 4", room.s.news(1))

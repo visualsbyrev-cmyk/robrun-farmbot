@@ -8,6 +8,7 @@ Stop: F8 (anywhere, even in game); pause/resume: Pause/Break; Ctrl+C here, or Ct
 """
 import argparse
 import asyncio
+import json
 import os
 import threading
 import time
@@ -948,26 +949,50 @@ class Bot:
     async def stride(self, ways, me, h, to_safe=False):
         """Walk along `ways` (map points, where the player really stands) in one go: W stays down the whole way, and the
         bot looks and steers while walking, like a player does. From `me`, looking along h. Returns how it ended ("there",
-        "blocked", or "look": stop and see where we are) and the points still ahead."""
+        "blocked", or "look": stop and see where we are) and the points still ahead.
+
+        Two things keep it from swerving (first real run, 2026-12-22: it spun round at every corner). A turn only shows up
+        a picture or two later, so turns no picture has shown yet are remembered instead of made again. And it heads for
+        a spot on the way a little further on, not for the next corner, which can be anywhere once it's near."""
         import math
-        ways, i, prev, start = [tuple(q) for q in ways], 0, me, me
-        near = 1.0 if self.outside else 0.5     # px: close enough to a point on the way to head for the next one
+        path = [tuple(me)] + [tuple(q) for q in ways]
+        at = [0.0]   # how far along the way each point is
+        for a, b in zip(path, path[1:]):
+            at.append(at[-1] + math.dist(a, b))
+        far, done, start = at[-1], 0.0, me
+        ahead = 1.6 if self.outside else 1.2
         model = learned.walk_model()
         v = model[0] if model else WALK_SPEED
 
-        def left(q):
-            return math.dist(q, ways[i]) + sum(math.dist(a, b) for a, b in zip(ways[i:], ways[i + 1:]))
+        def wrap(x):
+            return (x + 180) % 360 - 180
+
+        def spot(s):
+            """The point s px along the way; past its end straight on."""
+            k = next((k for k in range(1, len(at) - 1) if s < at[k]), len(at) - 1)
+            while k > 1 and at[k] - at[k - 1] < 0.05:
+                k -= 1
+            n = (at[k] - at[k - 1]) or 1e-6
+            f = (s - at[k - 1]) / n
+            return path[k - 1][0] + f * (path[k][0] - path[k - 1][0]), path[k - 1][1] + f * (path[k][1] - path[k - 1][1])
+
+        def come(q, most):
+            """How far along the way q is: the nearest spot from where we were up to `most` px further."""
+            n = max(1, int(most / 0.05))
+            return min((done + most * k / n for k in range(n + 1)), key=lambda s: math.dist(q, spot(min(s, far))))
 
         def off(q, facing):
-            return (math.degrees(math.atan2(ways[i][0] - q[0], ways[i][1] - q[1])) - facing + 180) % 360 - 180
+            x, y = spot(done + ahead)
+            return wrap(math.degrees(math.atan2(x - q[0], y - q[1])) - facing)
 
         def hold_for(px):
             return round(max(0.12, min(MAX_STRIDE, (px - self.coast) / v + 0.15)), 2)
-        if abs(off(me, h)) > 3:
-            e = off(me, h)
+        looks = []
+        shown, sent = h, []   # heading in the last picture; turns sent since that no picture has shown yet: (time, degrees)
+        e = off(me, h)
+        if abs(e) > 3:
             await self.turn(int(e * COUNTS_PER_DEG))
-            h += e
-        far = left(me)
+            sent.append((time.time(), e))
         if far < 1.0:  # over before the first picture is in
             await self.walk(max(0.17, 0.15 + far * 0.085))
             return "look", ways
@@ -988,6 +1013,15 @@ class Bot:
                         break  # no reading, or places we can't have got to: never walk on blind
                     continue
                 img, h, me = got
+                # which of the turns does this picture show? The first ones, as many as fit its heading best
+                fits, n, turned = abs(wrap(h - shown)), 0, 0.0
+                for k, (_, deg) in enumerate(sent, 1):
+                    turned += deg
+                    if abs(wrap(h - shown - turned)) < fits - 1:
+                        fits, n = abs(wrap(h - shown - turned)), k
+                sent = [x for x in sent[n:] if t - x[0] < 0.4]
+                shown, more = h, sum(deg for _, deg in sent)
+                self.yaw_ref = self.yaw - round(more * COUNTS_PER_DEG)  # the picture's heading is from before those
                 old = next((x for x in reversed(seen) if t - x[0] >= 0.45), None)
                 seen.append((t, me))
                 if old and t - t0 > 0.7:
@@ -995,28 +1029,24 @@ class Bot:
                     if moved < 0.2:
                         how = "blocked"
                         break
-                    if i == 0:
+                    if done < at[1]:
                         v = 0.6 * v + 0.4 * max(1.5, min(7.0, moved / (t - old[0])))
                 lag = min(0.4, time.time() - t)   # the picture is this old: where we are by now
                 a = math.radians(h)
                 now = (me[0] + v * lag * math.sin(a), me[1] + v * lag * math.cos(a))
-                while i < len(ways) - 1:
-                    leg = math.dist(prev, ways[i]) or 1e-6
-                    along = ((now[0] - prev[0]) * (ways[i][0] - prev[0]) + (now[1] - prev[1]) * (ways[i][1] - prev[1])) / leg
-                    if math.dist(now, ways[i]) > near and along < leg - 0.1:
-                        break
-                    prev, i = ways[i], i + 1
-                px, e = left(now), off(now, h)
-                if (to_safe and px < 2 and inventory.safe_prompt(img)) or (i == len(ways) - 1 and px <= self.coast):
-                    how = "there"
-                    self.stopped = (now, h, ways[0] == ways[-1] and (time.time() - t0, start))
+                done = min(far, come(now, 0.8 + 1.5 * v * (t - seen[-2][0])))
+                px = far - done
+                looks.append((round(t - t0, 2), round(h), round(more), *(round(c, 2) for c in (*me, done))))
+                if (to_safe and px < 2 and inventory.safe_prompt(img)) or px <= self.coast:
+                    how = "there" if math.dist(now, path[-1]) < 1.0 else "look"
+                    self.stopped = (now, h, len(path) == 2 and (time.time() - t0, start))
                     break
-                if abs(e) > 80 and i == len(ways) - 1 and px < 1.5:
-                    break  # just past it
+                e = max(-75.0, min(75.0, off(now, h + more)))
                 if abs(e) > 4:
                     counts = int(e * COUNTS_PER_DEG)
                     if self.hands.turn(round(counts * self.sens)):
                         self.yaw += counts
+                        sent.append((time.time(), e))
                 if until - time.time() < 0.25 and px > self.coast + 0.6:  # not there when the time is up: straight on
                     first, secs = hold, hold_for(px)
                     until = max(until, time.time()) + secs
@@ -1024,7 +1054,20 @@ class Bot:
         finally:
             await self.let_go(hold)
             self.walk_stuck, self._thumb = 0, None
-        return how, ways[i:]
+            self.note_walk(t0, path, how, looks)
+        k = next((k for k in range(1, len(at) - 1) if at[k] > done + 0.3), len(at) - 1)
+        return how, path[k:]
+
+    log_dir = None
+
+    def note_walk(self, t0, path, how, looks):
+        """One line per walk in the run's folder (walks.jsonl), to see afterwards how straight it went."""
+        if self.log_dir:
+            try:
+                with open(os.path.join(self.log_dir, "walks.jsonl"), "a") as f:
+                    f.write(json.dumps({"t": round(t0, 1), "way": [[round(c, 2) for c in p] for p in path], "how": how, "looks": looks}) + "\n")
+            except OSError:
+                pass
 
     coast = 0.4       # px the player still moves after W is let go; corrected after every walk
     stopped = None    # (where, heading) W was let go of at the end of the last walk

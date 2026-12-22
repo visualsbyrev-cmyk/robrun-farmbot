@@ -19,6 +19,7 @@ from tests import test_farm_night, test_house_trip  # noqa: E402
 from tests.test_farm_night import MIN, Night, NightBot  # noqa: E402
 
 YIELD = asyncio.sleep
+OLD = 0.08                  # s a picture lags behind: a turn sent just before it isn't in it yet (2026-12-22)
 LOOK, PLANTS = 0.13, 0.19   # s a look takes, and finding plants in it on top (measured on 2026-12-21)
 
 
@@ -27,8 +28,15 @@ class Moving:
     SPEED, SLOW = 3.7, 0.11   # px/s, and how quickly the speed follows the key (s)
     down, speed, looks, w_time, ways, handed = False, 0.0, 0, 0.0, 0, 0
 
+    def was(self, ago):
+        """(heading, position) that long ago."""
+        self.past = [x for x in getattr(self, "past", []) if x[0] > self.t - 1]
+        return next(((h, p) for t, h, p in reversed(self.past) if t <= self.t - ago + 1e-9), (self.h, self.pos))
+
     def go(self, secs):
         while secs > 1e-9:
+            self.past = getattr(self, "past", [])
+            self.past.append((self.t, self.h, self.pos))
             dt = min(0.02, secs)
             secs -= dt
             self.t += dt
@@ -95,7 +103,10 @@ class Walks:
 
     async def glance(self):
         w = self.w
+        now = w.h, w.pos
+        w.h, w.pos = w.was(OLD)
         _, _, h, p = await self.reading_now()
+        w.h, w.pos = now
         self.n += 1
         w.looks += 1
         w.go(LOOK)
