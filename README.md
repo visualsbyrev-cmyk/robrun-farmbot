@@ -69,7 +69,8 @@ grow room and stops when the storage and the bag are full.
   what the bot learned about your base and the last minutes of game screenshots go to the bot's developer, who is the
   only one who can open them. Nothing is ever sent by itself. The screenshots show your name, the chat and your base.
   Your Windows user name, PC name and keys are taken out of the text. No internet? Then the zip lands on your Desktop.
-- Unofficial fan tool, not made by or linked to Kefir. Botting may be against the game's rules:
+- Unofficial fan tool, not made by or linked to Kefir. The plants, tables and upgrades pictured on the Farm page are
+  ROB RUN's own, © Kefir. Botting may be against the game's rules:
   **use it at your own risk.**
 
 ### "Virus detected"?
