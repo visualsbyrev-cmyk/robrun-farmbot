@@ -404,10 +404,13 @@ class TestFullBagRule(NoLearning):
             b = self.bot(free_after=free)
             b.grow_room_only = True
             self.assertEqual(b.storage_route(), [])
-            for _ in range(2):
-                with self.assertRaisesRegex(SystemExit, "grow room storage is full"):
-                    run(b.bank())
-            self.assertEqual((b.main_visits, b.trips), (1, 0))
+            for _ in range(2):  # each time it looks whether the storage got emptied in the meantime
+                if free:
+                    self.assertTrue(run(b.bank()))  # the bag has room: farm on
+                else:
+                    with self.assertRaisesRegex(SystemExit, "grow room storage and your bag are full"):
+                        run(b.bank())
+            self.assertEqual((b.main_visits, b.trips), (2, 0))
             b.grow_room_only = False
             self.assertTrue(b.storage_route())
 

@@ -52,6 +52,8 @@ class Night(World):
         self.bushes = []  # (when, how many, how long they had been ripe)
         self.harvests, self.bagged, self.stored, self.tilted, self.walked = [], 0, 0, 0, 0.0
         self.free_storage = room_for
+        self.emptied_at = None  # hours after which the player empties the storage
+        self.shut = 0           # how many times the storage doesn't open
         self.trips = []
         self.waits = []
         self.spot, self.luck = None, False
@@ -228,8 +230,18 @@ class NightBot(farm.Bot):
         self.w.t += 1
         return {"free": 42 - self.w.bagged, "usable": 42, "weed": [(1, 1)] * self.w.bagged}
 
+    async def goto_safe(self, *a, **kw):
+        if self.w.shut:
+            self.w.shut -= 1
+            if not self.no_rush:
+                raise SystemExit("Couldn't open your nightstand")
+            return False
+        return await super().goto_safe(*a, **kw)
+
     async def deposit(self):
         w = self.w
+        if w.emptied_at is not None and w.t > w.t0 + 3600 * w.emptied_at:
+            w.free_storage, w.emptied_at = 10_000, None
         k, w.screen, w.t = w.screen, None, w.t + 5
         if k in w.safes:
             n = min(w.bagged, w.safes[k])
@@ -439,6 +451,29 @@ class TestNight(unittest.TestCase):
 
     def test_to_the_house_only_when_both_are_full_3(self):
         self.to_the_house(3)
+
+    def test_storage_full_farms_on_until_the_bag_is_full_too(self):
+        w = self.night(Night(20, (17.6, 15.4), grow=30.2 * MIN, seed=4, hours=14, room_for=30))
+        self.assertIn("storage and your bag are full", self.why)
+        self.assertEqual((w.stored, w.free_storage), (30, 0))
+        self.assertGreaterEqual(w.bagged, 40)
+        self.assertEqual(w.trips, [])
+
+    def test_storage_emptied_while_the_bot_farms_on(self):
+        w = Night(20, (17.6, 15.4), grow=30.2 * MIN, seed=5, hours=8, room_for=30)
+        w.emptied_at = 2.5
+        self.night(w)
+        self.assertEqual(self.why, "morning", self.said[-2000:])
+        self.assertGreater(w.stored, 60)
+
+    def test_nightstand_does_not_open_twice(self):
+        """A full bag and no luck at the nightstand: it tries again instead of ending the night."""
+        w = Night(20, (17.6, 15.4), grow=30.2 * MIN, seed=6, hours=6)
+        w.shut = 2
+        self.night(w, no_idle_bank=True)
+        self.assertEqual((self.why, w.shut), ("morning", 0), self.said[-2000:])
+        self.assertIn("trying again in a moment", self.said)
+        self.assertGreater(w.stored, 40)
 
     def test_house_full_too(self):
         w = self.night(Night(20, (17.6, 15.4), grow=30.2 * MIN, seed=3, hours=14, house=("living room 1", "garage 1"), room_for=30), grow_room_only=False)

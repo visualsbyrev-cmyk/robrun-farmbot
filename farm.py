@@ -2015,8 +2015,6 @@ class Bot:
                 "Empty a safe, then press Start farming again.")
 
     async def bank(self) -> bool:
-        if self.grow_room_only and self.main_full_since:
-            raise SystemExit("Your grow room storage is full, so the bot stopped. Empty it and press Start again.")
         # The main safe was full a moment ago: don't poke it again (a full safe makes the game swap one of
         # its items into the bag, which then has to be put back). Only ever called with a full bag here:
         # downtime trips stop once the main safe is full, so the house is only visited with a full bag.
@@ -2039,10 +2037,13 @@ class Bot:
         print(f"  deposited ({n} clicks)")
         self.main_full_since = time.time() if self.safe_full else None
         if self.safe_full:
-            if self.grow_room_only:
-                raise SystemExit("Your grow room storage is full, so the bot stopped. Empty it and press Start again. "
-                                 "Got safes in your house? Turn on House safes on the Base tab and the bot uses those too.")
             print("  safe is full: no room for the rest of the weed")
+            if self.grow_room_only:
+                if self.bag_after and self.bag_after["free"] >= STORAGE_MIN_FREE:
+                    print(f"  farming on until the bag is full too ({self.bag_after['free']} slots free)")
+                    return True
+                raise SystemExit("Your grow room storage and your bag are full, so the bot stopped. Empty them and press Start "
+                                 "again. Got safes in your house? Turn on House safes on the Base tab and the bot uses those too.")
             if self.storage_route():
                 # the player's rule: walk to the house only with a FULL bag, not every few harvests
                 if self.bag_after and self.bag_after["free"] >= STORAGE_MIN_FREE:
@@ -2051,10 +2052,10 @@ class Bot:
                 if await self.storage_trip():
                     return True
                 raise SystemExit(self.trip_failed())
-            if self.bag_after and self.bag_after["free"] < self.min_free:
+            if self.bag_after and self.bag_after["free"] < STORAGE_MIN_FREE:
                 raise SystemExit("Your safe is full and so is your bag, so the bot stopped. Empty the safe, "
                                  "then press Start farming again.")
-        elif self.bag_after and self.bag_after["weed"] and self.bag_after["free"] < self.min_free:
+        elif self.bag_after and self.bag_after["weed"] and self.bag_after["free"] < STORAGE_MIN_FREE:
             return False  # it has room, but the weed didn't go in: another try, a full bag can't harvest
         if getattr(self, "tilt_owed", False):
             self.tilt_owed = False
@@ -2659,15 +2660,24 @@ async def main(a):
                         # Bag check every --bag-every harvests, or earlier if the bag could be close to full
                         # (assumes the worst seen so far: 3 stacks per harvest).
                         worst_free = None if last_free is None else last_free - 3 * since_check
-                        # main safe full: the next safe is in the house, so wait for a FULL bag
-                        need = STORAGE_MIN_FREE if bot.main_full_since and bot.storage_route() else a.min_free
+                        # main safe full: the next safe is in the house (or there's none), so wait for a FULL bag
+                        need = STORAGE_MIN_FREE if bot.main_full_since else a.min_free
                         if since_check >= a.bag_every or worst_free is None or worst_free < need:
                             bag = await bot.check_bag()
                             print(f"  bag: {bag}")
                             since_check = 0
                             last_free = bag["free"] if bag else None
                             if bag and bag["free"] < need:
-                                if not await bot.bank():
+                                for left in (2, 1, 0) if learned.safe() is not None or learned.storage_spots() else (0,):
+                                    bot.no_rush = left > 0  # stop for good only when it fails three times in a row
+                                    banked = await bot.bank()
+                                    bot.no_rush = False
+                                    if banked or not left:
+                                        break
+                                    print("  the bag didn't get empty: trying again in a moment")
+                                    await asyncio.sleep(20)
+                                    await bot.return_home()
+                                if not banked:
                                     print("  couldn't reach the safe; stopping so nothing gets wasted")
                                     return
                                 last_free = None  # re-read after banking
