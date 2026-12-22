@@ -162,6 +162,56 @@ class TestPicks(unittest.TestCase):
         s.tables[3].harvests = [now - 50 * M]  # harvested in another round: then it can't be table 3's
         self.assertEqual(s.neighbours_bar(3, now, 0.67), 4)
 
+    def test_two_lots_on_one_table(self):
+        """Table 4 on 2026-12-22: read at 07:05, five bushes harvested at 07:07, the sixth had 32 minutes to go."""
+        s, now, grow = RoomTimes(), 1_800_000_000.0, 52.98 * M
+        s.plan(same(52.98), now)
+        parts = [0.37, 0.972, 0.968, 0.968, 0.971, 0.968]
+        s.grown(4, now, min(parts), parts)
+        self.assertAlmostEqual(s.due_time(4) - now, 0.03 * grow, delta=20)
+        at = now + 100
+        s.harvested(4, at)
+        self.assertTrue(s.check_after(4, at))
+        self.assertTrue(s.after_harvest(4, at + 10, [0.37 + 110 / grow] + [0.003] * 5))
+        self.assertAlmostEqual(s.due_time(4) - now, 0.63 * grow, delta=20)
+        s.harvested(4, now + 0.63 * grow)
+        self.assertAlmostEqual(s.due_time(4), at + grow, delta=20)
+        self.assertAlmostEqual(s.grow_time(4), grow, delta=5)
+
+    def test_ready_again_after_ten_minutes(self):
+        """Table 2 on 2026-12-22: one bush at 06:57, another one at 07:07. It doesn't grow in ten minutes."""
+        for pick in ({}, same(52.98)):
+            s, now = RoomTimes(), 1_800_000_000.0
+            s.plan(pick, now)
+            s.harvested(2, now)
+            s.harvested(2, now + 621)
+            self.assertGreater(s.grow_time(2), 30 * M)
+            self.assertTrue(s.check_after(2, now + 621))
+            s.after_harvest(2, now + 631, [0.0, 0.2, 0.5, 0.5, 0.5, 0.9])
+            self.assertAlmostEqual(s.due_time(2) - now - 631, 0.1 * s.grow_time(2), delta=5)
+
+    def test_never_due_while_the_bars_say_no(self):
+        """2026-12-22 07:18: table 2 was thought to take ten minutes, and its screen was opened every four seconds."""
+        s, now = RoomTimes(), 1_800_000_000.0
+        s.plan(same(52.98), now)
+        s.tables[2].harvests, s.tables[2].hi = [now - 760], [621]
+        s.grown(2, now, 0.23, [0.23, 0.42, 0.42, 0.42, 0.42, 0.24])
+        self.assertGreater(s.due_time(2) - now, 0.5 * 30 * M)
+        path = os.path.join(tempfile.mkdtemp(), "schedule.json")
+        s.save(path)
+        self.assertEqual(RoomTimes.load(path).tables[2].hi, [])
+
+    def test_only_a_part_was_ripe_says_nothing_about_upgrades(self):
+        s, now = RoomTimes(), 1_800_000_000.0
+        for i in s.tables:
+            s.tables[i].harvests, s.tables[i].hi = [now - 80 * M, now - 40 * M], [60.2 * M]
+        s.harvested(1, now)
+        self.assertLess(s.grow_time(2), 45 * M)  # looks like upgrades ...
+        s.after_harvest(1, now + 10, [0.003, 0.003, 0.66, 0.66, 0.66, 0.66])  # ... but the other bushes went on growing
+        self.assertAlmostEqual(s.grow_time(1) / M, 60.2, delta=0.1)
+        self.assertAlmostEqual(s.grow_time(2) / M, 60.2, delta=0.1)
+        self.assertAlmostEqual((s.due_time(1) - now) / M, 0.34 * 60.2, delta=0.5)
+
     def test_news_once(self):
         room = Room(same(44.55), same(60.2), 1, known=True).run(3)
         self.assertIn("really takes 4", room.s.news(1))

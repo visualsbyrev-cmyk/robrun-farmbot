@@ -241,7 +241,7 @@ FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest f
     (r"learned: (.+)", lambda m: "Learned: " + m[1], "good"),
     (r"table (\d) really takes (\d+) min, not the (\d+)", lambda m: f"Table {m[1]} grows in {m[2]} min, not {m[3]}: check its upgrades", "warn"),
     (r"nothing ready: waiting .* \(ready in ([\d.]+) min\)", lambda m: f"Waiting, the next table is ready in {float(m[1]):.0f} min", "idle"),
-    (r"table (\d): (\d+)% grown, .*ready in ([\d.]+) min", lambda m: f"Table {m[1]} is {m[2]}% grown, ready in {float(m[3]):.0f} min", "info"),
+    (r"table (\d): (\d+)% grown\b.*ready in ([\d.]+) min", lambda m: f"Table {m[1]} is {m[2]}% grown, ready in {float(m[3]):.0f} min", "info"),
     (r"storage: found the (.+) by itself", lambda m: f"Found your {m[1]}", "good"),
     (r"nothing ready anywhere, waiting ([\d.]+)s", lambda m: f"Nothing ready, waiting {float(m[1]) / 60:.0f} min", "idle"),
     (r"walking to a ready table", lambda m: "Walking to a ready table", "info"),

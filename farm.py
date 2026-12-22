@@ -1438,7 +1438,7 @@ class Bot:
 
     async def read_growth(self, i):
         """Standing at growing table i with its menu up: open its own screen ("Open", the line under Harvest), read how
-        far it has grown (0-1) and close it again. None if that didn't work. Nothing in there gets clicked."""
+        far each bush has grown (0-1) and close it again. None if that didn't work. Nothing in there gets clicked."""
         img, d = await self.see("_grow")
         if not d["table_menu"] or d["harvest_menu"] or self.menu_table() != i:
             return None
@@ -1448,12 +1448,12 @@ class Bot:
             await asyncio.sleep(0.25)
             img, _ = await self.see("_grow")
         f = None
-        if inventory.menu_choice(img) == 1:
+        if inventory.menu_choice(img) == 1 and self.menu_table() == i:  # (two pictures must agree on whose menu it is)
             await self.call("press_key", keys="interact", mode="foreground")
             for _ in range(6):
                 await asyncio.sleep(0.2)
                 img, _ = await self.see("_grow")
-                f = inventory.growth(img)
+                f = inventory.plants(img)
                 if f is not None:
                     break
             for _ in range(3):
@@ -2422,6 +2422,14 @@ def clean_runs(log_dir):
         print("couldn't clean up old runs:", e)
 
 
+def how_far(parts):
+    """A table's bars in words: the bushes that are ready next, then the others."""
+    lots = roomtimes.RoomTimes.lots(parts)
+    if len(lots) == 1:
+        return f"{100 * min(parts):.0f}% grown"
+    return f"{100 * lots[-1][0]:.0f}% grown ({lots[-1][1]} of its bushes, " + ", ".join(f"{n} at {100 * p:.0f}%" for p, n in lots[-2::-1]) + ")"
+
+
 def tell_news(sched, tid):
     """A table that doesn't grow as fast as the upgrades picked for it in the app: say so (once a session)."""
     news = sched.news(tid)
@@ -2593,6 +2601,13 @@ async def main(a):
                         print(f"  >>> harvest {harvests}/{a.max_harvests}"
                               + (f" ({'table' if room else 'spot'} {tid}; due again in ~{sched.grow_time(tid) / 60:.0f} min)" if tid else ""))
                         await bot.wait_harvest(a.harvest_wait, early_exit=a.fast_harvest, t0=t_press)
+                        if room and sched.check_after(tid, time.time()):  # were all its bushes ripe? The others need their own time
+                            parts = await bot.read_growth(tid)
+                            if parts and sched.after_harvest(tid, time.time(), parts):
+                                sched.save(SCHED_PATH)
+                                if sched.tables[tid].rest:
+                                    print(f"  table {tid}: some bushes weren't ripe yet, {how_far(parts)}, "
+                                          f"due again in ~{max(0, sched.due_time(tid) - time.time()) / 60:.0f} min")
                         since_check += 1
                         # Bag check every --bag-every harvests, or earlier if the bag could be close to full
                         # (assumes the worst seen so far: 3 stacks per harvest).
@@ -2640,7 +2655,8 @@ async def main(a):
                                         await bot.wait_ripe(sched.due_time(tid) + 15 - time.time()):
                                     target = tid
                                     continue
-                                grown = await bot.read_growth(tid) if res == "not_ready" else None
+                                parts = await bot.read_growth(tid) if res == "not_ready" else None
+                                grown = min(parts) if parts else None
                                 k = grown is not None and sched.neighbours_bar(tid, time.time(), grown)
                                 if k:  # between two tables: look at it from its other side, away from that one
                                     print(f"  table {tid}: that was table {k}'s bar ({100 * grown:.0f}%), looking from the other side")
@@ -2648,12 +2664,13 @@ async def main(a):
                                     if res == "menu":
                                         target = tid
                                         continue
-                                    grown = await bot.read_growth(tid) if res == "not_ready" else None
-                                if grown == 1 and await bot.wait_ripe(5):  # ripe, only its menu wasn't read as lit
+                                    parts = await bot.read_growth(tid) if res == "not_ready" else None
+                                    grown = min(parts) if parts else None
+                                if parts and max(parts) == 1 and await bot.wait_ripe(5):  # ripe, only its menu wasn't read as lit
                                     target = tid
                                     continue
                                 if grown is not None:
-                                    sched.grown(tid, time.time(), grown)
+                                    sched.grown(tid, time.time(), grown, parts)
                                     tell_news(sched, tid)
                                     soon = sched.due_time(tid) - time.time()
                                     if soon < 75 and await bot.wait_ripe(soon + 15):  # nearly there: stay, menu up
@@ -2663,7 +2680,7 @@ async def main(a):
                                     sched.mark_not_ready(tid, time.time())
                                 else:
                                     sched.postpone(tid, time.time(), arrived=bot.at_table)
-                                what = (f"{100 * grown:.0f}% grown" if grown is not None else "still growing" if res == "not_ready" else "no table there" if sched.tables[tid].missing
+                                what = (how_far(parts) if grown is not None else "still growing" if res == "not_ready" else "no table there" if sched.tables[tid].missing
                                         else "couldn't see it")
                                 print(f"  table {tid}: {what}, next look in ~{max(0, sched.due_time(tid) - time.time()) / 60:.0f} min")
                                 sched.save(SCHED_PATH)
@@ -2706,15 +2723,16 @@ async def main(a):
                             if res == "menu":
                                 target = tid  # ready already
                                 continue
-                            grown = await bot.read_growth(tid) if res == "not_ready" else None
+                            parts = await bot.read_growth(tid) if res == "not_ready" else None
+                            grown = min(parts) if parts else None
                             if grown is not None and sched.neighbours_bar(tid, time.time(), grown):
                                 grown = None  # another table's bar
                             if grown is None:
                                 sched.not_read(tid)
                                 print(f"  table {tid}: couldn't read how far it has grown")
                             else:
-                                sched.grown(tid, time.time(), grown)
-                                print(f"  table {tid}: {100 * grown:.0f}% grown, takes {sched.grow_time(tid) / 60:.1f} min, "
+                                sched.grown(tid, time.time(), grown, parts)
+                                print(f"  table {tid}: {how_far(parts)}, takes {sched.grow_time(tid) / 60:.1f} min, "
                                       f"ready in {max(0, sched.due_time(tid) - time.time()) / 60:.1f} min")
                                 tell_news(sched, tid)
                                 sched.save(SCHED_PATH)

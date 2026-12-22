@@ -38,20 +38,28 @@ class Night(World):
     """World plus tables, a storage and a clock."""
 
     def __init__(self, facing, at, grow=60.3 * MIN, tables=(1, 2, 3, 4, 5, 6), storage="large_nightstand", hours=8.0, seed=1,
-                 ready_in=None, reliable=0.75, day=0, house=(), room_for=10_000):
+                 ready_in=None, reliable=0.75, day=0, house=(), room_for=10_000, mixed=0.0):
         super().__init__(facing, at, safes=house, seed=seed, noise=0.2, low=house)
         self.safes = {k: 40 for k in house}
         self.t = self.t0 = 1_800_000_000.0 + day * 86400
         self.until = self.t + hours * 3600
         self.grow = grow if callable(grow) else lambda i, t: grow
         self.tables, self.storage, self.reliable = tables, storage, reliable
-        self.ready_at = {i: self.t + (self.rng.uniform(0, 50 * MIN) if ready_in is None else ready_in) for i in tables}
+        soon = min(50 * MIN, self.grow(1, self.t))
+        first = {i: self.t + (self.rng.uniform(0, soon) if ready_in is None else ready_in) for i in tables}
+        # mixed: the chance that a bush was planted at another time than the table's others
+        self.pots = {i: [self.t + self.rng.uniform(0, soon) if mixed and self.rng.random() < mixed else first[i] for _ in range(6)] for i in tables}
+        self.bushes = []  # (when, how many, how long they had been ripe)
         self.harvests, self.bagged, self.stored, self.tilted, self.walked = [], 0, 0, 0, 0.0
         self.free_storage = room_for
         self.trips = []
         self.waits = []
         self.spot, self.luck = None, False
         self.bars = True  # the bar on a table's own screen can be read
+
+    @property
+    def ready_at(self):
+        return {i: min(v) for i, v in self.pots.items()}
 
     def moved_by(self, secs):
         """px for a key held this long. In the grow room as measured on 2026-12-21 (190 taps, 300 steps): next to nothing
@@ -177,22 +185,25 @@ class NightBot(farm.Bot):
             i = r[0]
             w.harvests.append((w.t, i))
             w.waits.append(w.t - w.ready_at[i])
-            w.ready_at[i] = w.t + w.grow(i, w.t)
-            w.bagged += 2
+            ripe = [k for k, v in enumerate(w.pots[i]) if v <= w.t]
+            w.bushes += [(w.t, w.t - w.pots[i][k]) for k in ripe]
+            for k in ripe:
+                w.pots[i][k] = w.t + w.grow(i, w.t)
+            w.bagged += (len(ripe) + 2) // 3
 
     async def read_growth(self, i):
         w = self.w
-        await self.see("_grow")
-        if self.menu_table() != i:
-            return None
+        for _ in range(2):
+            await self.see("_grow")
+            if self.menu_table() != i:
+                return None
         r = w.reach()
         w.t += 1.5
         if r is None or r[1] or not w.bars:
             return None
         assert r[0] == i, f"read table {r[0]} as table {i}"
         self.read = getattr(self, "read", 0) + 1
-        left = w.ready_at[r[0]] - w.t
-        return max(0.0, int((1 - left / w.grow(r[0], w.t)) * 180) / 180)
+        return [min(1.0, max(0.0, int((1 - (v - w.t) / w.grow(r[0], w.t)) * 180) / 180)) for v in w.pots[r[0]]]
 
     async def harvest_started(self, t0, window=3.0):
         return self.ok
@@ -313,6 +324,28 @@ class TestNight(unittest.TestCase):
             self.assertGreater(w.stored, 0)  # found the nightstand by itself
             self.assertIsNotNone(self.left.get("nightstand_pose"))
 
+    def mixed(self, seed, mixed, grow, picks):
+        w = self.night(Night(90 * seed, (17.6, 15.4), grow=grow * MIN, seed=seed, mixed=mixed, hours=6), picks=picks)
+        self.assertEqual(self.why, "morning", self.said[-3000:])
+        late = [d for t, d in w.bushes if t - w.t0 > 1.2 * 3600]
+        could = (w.until - w.t0 - 1.2 * 3600) / (grow * MIN) * 36
+        self.assertGreater(len(late) / could, 0.92, self.said[-3000:])
+        self.assertLess(sum(late) / len(late), 20)  # s a ripe bush had to wait
+        self.assertNotIn("really takes", self.said)
+
+    def test_one_bush_older_than_the_others(self):
+        """2026-12-22: one bush at 37% and five at 97% on one table. Only the slowest was looked at."""
+        self.mixed(0, 0.3, 53, ("fan",))  # (two lots on table 1 here, 8 s apart)
+
+    def test_every_bush_planted_at_another_time(self):
+        self.mixed(4, 1, 53, ("fan",))
+
+    def test_older_bushes_without_picks(self):
+        self.mixed(7, 0.3, 60.3, None)
+
+    def test_older_bushes_with_all_upgrades(self):
+        self.mixed(9, 0.2, 30.2, farmsetup.UPGRADES)
+
     def test_all_upgrades(self):
         w = self.night(Night(56, (14, 18.4), grow=30.2 * MIN, storage="large_safe", seed=4))
         self.assertGreater(self.rate(w, 30.2 * MIN), 0.9, self.said[-3000:])
@@ -363,20 +396,31 @@ class TestNight(unittest.TestCase):
         self.assertGreater(self.rate(w, 60.3 * MIN, tables=2), 0.85)
         self.assertIn("no table there", self.said)
 
-    def test_to_the_house_only_with_the_nightstand_and_the_bag_full(self):
+    def to_the_house(self, seed):
         """The player's rule (2026-12-20, said twice). 42 slots in the bag, 2 stacks a harvest."""
-        for seed in range(4):
-            w = self.night(Night(70 * seed, (17.6, 15.4), grow=30.2 * MIN, seed=seed, hours=14, house=SAFE_AT, room_for=60), grow_room_only=False)
-            self.assertEqual(self.why, "morning", self.said[-3000:])
-            left = [x for x in w.trips if x[1] == "open grow room door"][::2]  # out and back
-            self.assertGreaterEqual(len(left), 4)
-            for t, _, bag, free in left:
-                self.assertEqual(free, 0, "the grow room's nightstand still had room")
-                self.assertGreaterEqual(bag, 40, "the bag wasn't full")
-            self.assertEqual(w.left_open, [], "walked away from an open door")
-            self.assertFalse(any(w.open.values()))
-            self.assertGreater(self.rate(w, 30.2 * MIN), 0.88, self.said[-2000:])
-            self.assertGreater(sum(40 - v for v in w.safes.values()), 150)
+        w = self.night(Night(70 * seed, (17.6, 15.4), grow=30.2 * MIN, seed=seed, hours=14, house=SAFE_AT, room_for=60), grow_room_only=False)
+        self.assertEqual(self.why, "morning", self.said[-3000:])
+        left = [x for x in w.trips if x[1] == "open grow room door"][::2]  # out and back
+        self.assertGreaterEqual(len(left), 4)
+        for t, _, bag, free in left:
+            self.assertEqual(free, 0, "the grow room's nightstand still had room")
+            self.assertGreaterEqual(bag, 40, "the bag wasn't full")
+        self.assertEqual(w.left_open, [], "walked away from an open door")
+        self.assertFalse(any(w.open.values()))
+        self.assertGreater(self.rate(w, 30.2 * MIN), 0.88, self.said[-2000:])
+        self.assertGreater(sum(40 - v for v in w.safes.values()), 150)
+
+    def test_to_the_house_only_when_both_are_full_0(self):
+        self.to_the_house(0)
+
+    def test_to_the_house_only_when_both_are_full_1(self):
+        self.to_the_house(1)
+
+    def test_to_the_house_only_when_both_are_full_2(self):
+        self.to_the_house(2)
+
+    def test_to_the_house_only_when_both_are_full_3(self):
+        self.to_the_house(3)
 
     def test_house_full_too(self):
         w = self.night(Night(20, (17.6, 15.4), grow=30.2 * MIN, seed=3, hours=14, house=("living room 1", "garage 1"), room_for=30), grow_room_only=False)

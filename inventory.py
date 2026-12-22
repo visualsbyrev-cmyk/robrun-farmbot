@@ -70,8 +70,14 @@ BAR_LEN = 100.2
 
 
 def growth(img):
-    """How far the plants of an opened grow table have grown (0-1; the one that's furthest behind), or None when that
-    screen isn't open. A ripe plant has no bar at all any more, not even its grey track: 1.0."""
+    """How far the plant that's furthest behind has grown (0-1), or None: see plants()."""
+    out = plants(img)
+    return min(out) if out else None
+
+
+def plants(img):
+    """How far each plant of an opened grow table has grown (0-1), or None when that screen isn't open. Each grows on its
+    own: they were planted at different times. A ripe one has no bar at all any more, not even its grey track: 1.0."""
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     out = []
@@ -87,7 +93,7 @@ def growth(img):
         if row[int(n) + 4:].sum() > 1.5:
             return None  # white further on: something else lies over it
         out.append(min(1.0, n / BAR_LEN))
-    return min(out) if len(out) >= 2 else None
+    return out if len(out) >= 2 else None
 
 
 def menu_choice(img):
