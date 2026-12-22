@@ -19,7 +19,7 @@ ROWS = [(15.4, 19.25, 19.8, 19.95), (15.4, 16.45, 19.8, 17.1), (15.4, 13.2, 19.8
 WALLS = [((22.2, 7.0), (22.2, 16.9))]
 BODY = 0.3                 # the player's own half width
 # Corners to turn at: round the ends of each table row, and the foot of the stairs.
-CORNERS = [(x, y) for _, y0, _, y1 in ROWS for x in (14.65, 20.5) for y in (y0 - 0.55, y1 + 0.55)] + [(22.4, 18.0), (23.2, 16.6)]
+CORNERS = [(x, y) for _, y0, _, y1 in ROWS for x in (14.65, 20.5) for y in (y0 - 0.75, y1 + 0.75)] + [(22.4, 18.0), (23.2, 16.6)]
 STAIRS = (23.5, 13.4)      # half way up, in front of the door
 
 
@@ -128,7 +128,7 @@ def room_path(a, b, trouble=()):
     def extra(p, q):
         return sum(px for at, px in trouble if beside(at, p, q))
     if clear(a, b) and not extra(a, b):
-        return [tuple(b)]
+        return _off_the_edge([tuple(a), tuple(b)])
     round_ = [(at[0] + x, at[1] + y) for at, _ in trouble for x in (-1, 0, 1) for y in (-1, 0, 1) if x or y]
     pts = [tuple(a), *CORNERS, *(q for q in round_ if in_room(q)), tuple(b)]
     best, done = {0: (0.0, None)}, set()
@@ -149,7 +149,25 @@ def room_path(a, b, trouble=()):
     while i:
         way.append(pts[i])
         i = best[i][1]
-    return way[::-1]
+    return _off_the_edge([tuple(a), *way[::-1]])
+
+
+def _off_the_edge(way):
+    """The same way without its first point; where it runs right along a row of tables it goes through the middle of the
+    walkway instead. (2026-12-22 07:51: 4 px along the edge, stuck on what sticks out there: a switch box, a fan.)"""
+    out = [way[0]]
+    for a, b in zip(way, way[1:]):
+        mid = min(WALKWAYS, key=lambda w: abs(w - (a[1] + b[1]) / 2))
+        long_, to = abs(b[0] - a[0]), 1 if b[0] > a[0] else -1
+        beside_ = min(max(a[0], b[0]), ROWS[0][2]) - max(min(a[0], b[0]), ROWS[0][0])  # px of it next to the tables
+        near = min((v for v in (max(y0 - p[1], p[1] - y1) for _, y0, _, y1 in ROWS for p in (a, b)) if v > -0.2), default=9)
+        if beside_ > 1.6 and near < 0.75 and max(abs(a[1] - mid), abs(b[1] - mid)) < 1.3:
+            side = min(0.8, 0.35 * long_)
+            via = [(a[0] + to * side, mid), (b[0] - to * side, mid)]
+            if all(clear(p, q) for p, q in zip((a, *via), (*via, b))):
+                out += via
+        out.append(b)
+    return out[1:]
 
 
 def beside(at, a, b, near=0.6):

@@ -336,6 +336,16 @@ class TestRoomPath(unittest.TestCase):
     def test_straight_when_nothing_is_in_between(self):
         self.assertEqual(basemap.room_path((14, 18.5), (19, 18.2)), [(19, 18.2)])
 
+    def test_long_ways_keep_off_the_table_edge(self):
+        """2026-12-22 07:51: from the storage to table 4 right along the edge of table 3, stuck on what sticks out there."""
+        for a, b in (((12.54, 16.41), (18.9, 16.0)), ((16.3, 16.0), (18.9, 16.0)), ((18.9, 17.55), (12.45, 16.55))):
+            way = [a, *basemap.room_path(a, b)]
+            for q, r in zip(way, way[1:]):
+                for k in range(11):
+                    x, y = q[0] + k / 10 * (r[0] - q[0]), q[1] + k / 10 * (r[1] - q[1])
+                    if min(math.dist((x, y), a), math.dist((x, y), b)) > 1.1 and 15.0 < x < 19.8:
+                        self.assertGreater(basemap.nearest((x, y))[0][0], 0.75, (a, b, way))
+
     def test_unknown_direction_walks_straight_as_before(self):
         with mock.patch.object(learned, "base_dir", lambda: None):
             self.assertEqual(learned.room_path((1, 2), (3, 4)), [(3, 4)])

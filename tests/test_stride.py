@@ -293,6 +293,13 @@ class TestNightInOneGo(test_farm_night.TestNight):
             p.start()
             self.addCleanup(p.stop)
 
+    def test_things_that_stick_out_at_the_table_ends(self):
+        """2026-12-22 07:51: stuck three times on the way from the storage to table 4 (12 times in this night before)."""
+        w = self.night(MovingNight(294, (17.6, 15.4), grow=44.6 * MIN, seed=3, hours=5, mixed=0.3, props=True), picks=("fan", "pump"))
+        self.assertEqual(self.why, "morning", self.said[-3000:])
+        self.assertLess(self.said.count("nav: blocked"), 4)
+        self.assertGreater(len(w.harvests), 70)
+
 
 class TestWalkSamples(unittest.TestCase):
     def test_short_steps_dont_push_out_the_long_ones(self):

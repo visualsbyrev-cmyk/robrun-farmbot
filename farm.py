@@ -1096,7 +1096,7 @@ class Bot:
         side = 0
         spot = None       # the trouble spot being stepped round: (spot, facing, key, where)
         last_walk = None  # (seconds held, position before): learns the walking speed
-        go, via, stuck = self.strides() and not fine and not line, list(via), False
+        go, via, stuck, again = self.strides() and not fine and not line, list(via), False, False
         for step in range(max_steps):
             img, d, h, p = await self.locate()
             if p is None:
@@ -1159,7 +1159,10 @@ class Bot:
                 hist.clear()
                 if side >= 6:
                     return False
+                again = self.learns()
                 continue
+            if again:  # stepped aside in the grow room: from here the straight way may lead through a table
+                again, via = False, [tuple(q) for q in learned.room_path(me, target, spots.costly(time.time()))[:-1]]
             if go:
                 end = target
                 if not (self.outside or self.exactly):  # `target` is a reading, which stays behind the player

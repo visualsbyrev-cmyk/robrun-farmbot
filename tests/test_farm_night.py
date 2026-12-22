@@ -38,7 +38,7 @@ class Night(World):
     """World plus tables, a storage and a clock."""
 
     def __init__(self, facing, at, grow=60.3 * MIN, tables=(1, 2, 3, 4, 5, 6), storage="large_nightstand", hours=8.0, seed=1,
-                 ready_in=None, reliable=0.75, day=0, house=(), room_for=10_000, mixed=0.0):
+                 ready_in=None, reliable=0.75, day=0, house=(), room_for=10_000, mixed=0.0, props=False):
         super().__init__(facing, at, safes=house, seed=seed, noise=0.2, low=house)
         self.safes = {k: 40 for k in house}
         self.t = self.t0 = 1_800_000_000.0 + day * 86400
@@ -56,6 +56,15 @@ class Night(World):
         self.waits = []
         self.spot, self.luck = None, False
         self.bars = True  # the bar on a table's own screen can be read
+        # a switch box or a fan sticks out into the walkway at the table ends, and there's no sliding along it
+        self.props = [(x - 0.15, y0 - 0.3, x + 0.35, y0) for x0, y0, x1, y1 in basemap.ROWS for x in (x0, 17.5)] if props else []
+
+    def move(self, dist, way):
+        a = math.radians(self.h - self.d + way)
+        for _ in range(int(dist / 0.05)):
+            ahead = self.pos[0] + 0.35 * math.sin(a), self.pos[1] + 0.35 * math.cos(a)
+            if not any(basemap._through(self.pos, ahead, box) for box in self.props):
+                super().move(0.0501, way)
 
     @property
     def ready_at(self):
