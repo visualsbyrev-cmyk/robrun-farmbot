@@ -38,7 +38,7 @@ class Night(World):
     """World plus tables, a storage and a clock."""
 
     def __init__(self, facing, at, grow=60.3 * MIN, tables=(1, 2, 3, 4, 5, 6), storage="large_nightstand", hours=8.0, seed=1,
-                 ready_in=None, reliable=0.75, day=0, house=(), room_for=10_000, mixed=0.0, props=False):
+                 ready_in=None, reliable=0.75, day=0, house=(), room_for=10_000, mixed=0.0, props=False, sparks=0.0):
         super().__init__(facing, at, safes=house, seed=seed, noise=0.2, low=house)
         self.safes = {k: 40 for k in house}
         self.t = self.t0 = 1_800_000_000.0 + day * 86400
@@ -56,6 +56,7 @@ class Night(World):
         self.waits = []
         self.spot, self.luck = None, False
         self.bars = True  # the bar on a table's own screen can be read
+        self.sparks = sparks  # how often a green spark over a clock makes one picture look like there's a ready sign
         # a switch box or a fan sticks out into the walkway at the table ends, and there's no sliding along it
         self.props = [b for x0, y0, x1, y1 in basemap.ROWS for b in ((x0 - 0.1, y0 - 0.3, x0 + 0.4, y0), (x1 - 0.3, y0 - 0.3, x1 + 0.4, y1),
                                                                      (17.35, y0 - 0.2, 17.85, y0))] if props else []
@@ -90,7 +91,7 @@ class Night(World):
         return None
 
     def icons(self):
-        n = 0
+        n = int(self.sparks > 0 and self.rng.random() < self.sparks)
         for i in self.tables:
             x, y = basemap.TABLES[i - 1]
             off = abs((math.degrees(math.atan2(x - self.pos[0], y - self.pos[1])) - (self.h - self.d) + 180) % 360 - 180)
@@ -355,6 +356,12 @@ class TestNight(unittest.TestCase):
 
     def test_older_bushes_with_all_upgrades(self):
         self.mixed(9, 0.2, 30.2, farmsetup.UPGRADES)
+
+    def test_sparks_are_no_ready_sign(self):
+        """2026-12-22 08:43: a green spark over a clock, and the bot walked to table 4 for nothing."""
+        w = self.night(Night(56, (14, 18.4), grow=53 * MIN, seed=4, sparks=0.03, hours=5), picks=("fan",))
+        self.assertGreater(self.rate(w, 53 * MIN, skip=1), 0.9, self.said[-3000:])
+        self.assertLess(self.said.count("looks ready early") + self.said.count("shows its ready sign"), 6)
 
     def test_all_upgrades(self):
         w = self.night(Night(56, (14, 18.4), grow=30.2 * MIN, storage="large_safe", seed=4))

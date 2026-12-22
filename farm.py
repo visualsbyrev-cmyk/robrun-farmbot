@@ -1568,12 +1568,19 @@ class Bot:
             if time.time() >= t_end:
                 break
             _, d = await self.see("_watch")
-            if (d["ready"] and icons) or d["harvest_menu"]:
+            if d["harvest_menu"] or (icons and d["ready"] and await self.still_ready()):
                 self.saw_menu = bool(d["harvest_menu"])  # right in front of us: the main loop takes it from here
                 return True
             if sched is not None and sched.due_tables(time.time(), slack_s=30):
                 return False
         return False
+
+    async def still_ready(self) -> bool:
+        """Is the ready sign in the last picture real? The green sparks that float about the room look like its tick when one
+        drifts over a table's clock (2026-12-22 08:43). They move on; the sign stays."""
+        await asyncio.sleep(0.4)
+        _, d = await self.see("_watch")
+        return bool(d["ready"])
 
     async def scan_around(self) -> bool:
         """Turn a full circle in steps; True as soon as a ready icon is in view."""
@@ -2693,7 +2700,7 @@ async def main(a):
                                     await bot.return_home()
                             continue
                         target = None
-                        if d["ready"] and now >= no_icons:  # a ready sign while nothing is due: believe the sign
+                        if d["ready"] and now >= no_icons and await bot.still_ready():  # a ready sign while nothing is due: believe it
                             at = learned.in_building(bot.last_pos, bot.last_heading)
                             early = at and sched.saw_icon(*at, now)
                             no_icons = now + 240  # once, in case it's a false alarm
