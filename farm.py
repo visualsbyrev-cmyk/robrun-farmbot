@@ -651,17 +651,21 @@ class Bot:
         img = await self._show_room(img)
         swaps, drag = 0, False
         for _ in range(6):  # passes: a stack the first read missed still goes in (2026-12-16 03:10)
-            weed = inventory.bag_summary(img)["weed"]
+            weed = inventory.bag_summary(img)["weed"] if inventory.safe_open(img) else []
             if not weed:
                 break
             print(f"  depositing {len(weed)} weed stacks (ctrl+click, checking each)")
             for x, y in weed:
                 if moved and not inventory.safe_empty_slot(img):  # that was the last slot in view
                     img = await self._show_room(img)
+                    if not inventory.safe_open(img):  # never click with the safe closed: that fires the gun
+                        break
                 r, img = await self._deposit_one(img, x, y, drag)
                 if r == "swapped":  # nothing went in: our stack changed places with one of the safe's own
                     swaps += 1
                     img = await self._show_room(img, further=swaps == 1)
+                    if not inventory.safe_open(img):
+                        break
                     if not inventory.safe_empty_slot(img):
                         print("  the game only swaps the stacks, and there's no empty slot further down: this safe is full")
                         full = True
@@ -696,6 +700,9 @@ class Bot:
         if self.safe_full:
             print("  no room left in this safe for the rest of the weed")
         self.bag_after = bag
+        if bag is None and not inventory.safe_open(await self._see_safe()):
+            print("  the safe closed on the way")
+            return moved  # Esc would open the game's menu
         await self.call("press_key", keys="esc", mode="foreground")
         await asyncio.sleep(0.5)
         return moved
@@ -707,28 +714,60 @@ class Bot:
         when the last slot of the safe the mouse was on holds something, even with empty slots right there: the mouse is in
         the middle of the screen when the safe opens, on row 5, column 5 (2026-12-22: called full with 34 stacks in it).
         further: go on until that middle slot is empty too."""
-        if not inventory.safe_open(img) or not inventory.bag_summary(img)["weed"]:
+        if not inventory.safe_open(img):
+            return img
+        stacks = len(inventory.bag_summary(img)["weed"])
+        if not stacks:
             return img
         mid = inventory.safe_cell(4, 4)
         x, y = inventory.safe_cell(4, 2)
-        for _ in range(8):  # 30 notches weren't enough for a large nightstand, 60 were
-            slot = inventory.safe_empty_slot(img)
-            if slot and (not further or inventory.safe_cell_empty(img, *mid)):
+        stuck = scrolled = 0
+        for _ in range(16):  # ten notches are 5 of the 9 rows in view, a large nightstand has 27
+            free = inventory.safe_empty_slots(img)
+            if free and (mid in free if further else len(free) >= stacks or free[0][1] < inventory.safe_cell(5, 0)[1]):
                 break
+            scrolled, before, bar = 1, img, inventory.scroll_bar(img)
             await self.call("scroll", x=round(x * self.fx), y=round(y * self.fx), down=10, mode="foreground")
             await asyncio.sleep(0.4)
             img = await self._see_safe()
-        slot = inventory.safe_empty_slot(img)
-        if further and not slot:  # went past it: the room is higher up
+            now = inventory.scroll_bar(img)
+            if abs(now[0] - bar[0]) > 0.01 if bar and now else len(inventory.safe_changed_cells(before, img)) > 5:
+                continue
+            stuck += 1
+            if now and now[1] > 0.97 or free and not further or stuck > 2:
+                break  # that's its end, or there's nothing to scroll
+            # after a click in the bag the game scrolls the bag, wherever the mouse is now (14:56: 8 times in a row)
+            if stuck == 1:
+                await self.click_at(*(free[0] if free else (x, y)), mode="foreground")
+                await asyncio.sleep(0.25)
+            elif not await self._reopen_safe():  # opened afresh, the mouse is on the safe
+                return await self._see_safe()
+            else:
+                img = await self._see_safe()
+        free = inventory.safe_empty_slots(img)
+        if further and not free:  # went past it: the room is higher up
             for _ in range(8):
                 await self.call("scroll", x=round(x * self.fx), y=round(y * self.fx), down=-10, mode="foreground")
             await asyncio.sleep(0.4)
             return await self._show_room(await self._see_safe())
-        if slot and (further or not inventory.safe_cell_empty(img, *mid)):
-            await self.click_at(*slot, mode="foreground")
+        if free and (scrolled or mid not in free):
+            await self.click_at(*free[0], mode="foreground")
             await asyncio.sleep(0.25)
             img = await self._see_safe()
         return img
+
+    async def _reopen_safe(self) -> bool:
+        """Close the safe and open it again, standing in front of it. Interact is only pressed once it's seen closed: with the
+        safe open, that key takes everything out."""
+        print("  the safe doesn't scroll: closing it and opening it again")
+        await self.call("press_key", keys="esc", mode="foreground")
+        for _ in range(8):
+            await asyncio.sleep(0.4)
+            if not inventory.safe_open(await self._see_safe()):
+                break
+        else:
+            return True  # still open
+        return await self.open_safe_here() and await self.settled_safe() is not None
 
     async def _see_safe(self):
         """A screenshot of the safe screen without one of the game's notices sliding over its top row."""

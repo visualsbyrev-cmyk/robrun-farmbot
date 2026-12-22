@@ -169,14 +169,24 @@ def safe_cell_empty(img, x, y) -> bool:
     return float(cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY).std()) < 8 and hsv[..., 1].mean() < 35 and hsv[..., 2].mean() < 75
 
 
+def safe_empty_slots(img):
+    """Centres (x, y) of the empty slots in the open safe's visible grid, from the top. Not the ones under an info box: its
+    flat grey background looks just like an empty slot (2026-12-22 14:56)."""
+    boxes = overlay_boxes(img)
+    cells = [safe_cell(r, c) for r in range(ROWS) for c in range(COLS)]
+    return [p for p in cells if safe_cell_empty(img, *p) and not _covered(boxes, *p)]
+
+
 def safe_empty_slot(img):
     """Centre (x, y) of the first empty slot in the open safe's visible grid, or None."""
-    for r in range(ROWS):
-        for c in range(COLS):
-            x, y = safe_cell(r, c)
-            if safe_cell_empty(img, x, y):
-                return (x, y)
-    return None
+    return next(iter(safe_empty_slots(img)), None)
+
+
+def scroll_bar(img):
+    """(top, bottom) of the light bar right of the safe's grid, 0 to 1 of its height. None: no bar (everything is in view)."""
+    g = cv2.cvtColor(img[142:655, 792:802], cv2.COLOR_BGR2GRAY).max(axis=1)
+    y = np.where(g > 120)[0]
+    return (y[0] / len(g), (y[-1] + 1) / len(g)) if len(y) > 20 else None
 
 
 def safe_changed_cells(before, after, thresh=15.0):
@@ -200,21 +210,21 @@ def weed_at(img, x, y) -> bool:
     return cv2.minMaxLoc(cv2.matchTemplate(g, WEED, cv2.TM_CCOEFF_NORMED))[1] >= 0.8
 
 
-TOOLTIP_SPLIT = cv2.imread(os.path.join(HERE, "templates", "tooltip_split.png"), cv2.IMREAD_GRAYSCALE)
+TOOLTIP_ALT = cv2.imread(os.path.join(HERE, "templates", "tooltip_alt.png"), cv2.IMREAD_GRAYSCALE)
 TOAST_CANNOT = cv2.imread(os.path.join(HERE, "templates", "toast_cannot.png"), cv2.IMREAD_GRAYSCALE)
 
 
 def tooltip_box(img):
-    """(x0, y0, x1, y1) of the item tooltip ("HARVEST BAG ... PRICE ... SPLIT") the game draws under the
+    """(x0, y0, x1, y1) of the item tooltip ("HARVEST BAG ... PRICE ... ALT SPLIT") the game draws under the
     mouse, or None. It covers bag/safe cells and read as 4-6 items that weren't there (2026-12-16: a false
-    "safe full" at 03:10 and a false "swap" at 08:55). Found by its SPLIT line: >= 0.84 with a tooltip,
-    <= 0.50 without."""
+    "safe full" at 03:10 and a false "swap" at 08:55). Found by its ALT key: >= 0.79 with a tooltip, <= 0.49
+    without (345 pictures). The word SPLIT next to it is smaller and grey on a safe's items: not found by that."""
     g = cv2.cvtColor(img[100:690, 430:1200], cv2.COLOR_BGR2GRAY)
-    _, s, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(g, TOOLTIP_SPLIT, cv2.TM_CCOEFF_NORMED))
-    if s < 0.75:
+    _, s, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(g, TOOLTIP_ALT, cv2.TM_CCOEFF_NORMED))
+    if s < 0.65:
         return None
-    sx, sy = x + 430, y + 100
-    return sx - 150, sy - 140, sx + 200, sy + 35
+    ax, ay = x + 430, y + 100
+    return ax - 16, ay - 150, ax + 246, ay + 33
 
 
 def _toast(img):
