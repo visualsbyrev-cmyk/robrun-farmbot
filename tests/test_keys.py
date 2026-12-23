@@ -28,6 +28,7 @@ class TestPlayerKeys(unittest.TestCase):
         self.assertEqual(pk("interact"), "e")
         self.assertEqual(pk("inventory"), "tab")
         self.assertEqual(pk("transfer"), "ctrl")
+        self.assertEqual(pk("run+w"), "shift+w")
         self.assertEqual(pk("esc"), "esc")  # not a keybind: passes through
 
     def test_remapped(self):

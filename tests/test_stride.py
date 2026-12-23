@@ -26,7 +26,9 @@ LOOK, PLANTS = 0.13, 0.19   # s a look takes, and finding plants in it on top (m
 class Moving:
     """For a World: the player moves while the clock runs. Mixed into Night, or into World with a clock of its own."""
     SPEED, SLOW = 3.7, 0.11   # px/s, and how quickly the speed follows the key (s)
+    FASTER = 1.5              # with the run key as well (measured 2026-12-23)
     down, speed, looks, w_time, ways, handed = False, 0.0, 0, 0.0, 0, 0
+    running, ran = False, 0.0  # the run key is down; px run so far
 
     def was(self, ago):
         """(heading, position) that long ago."""
@@ -41,7 +43,7 @@ class Moving:
             secs -= dt
             self.t += dt
             self.w_time += dt * self.down
-            self.speed += ((self.SPEED if self.down else 0.0) - self.speed) * (1 - math.exp(-dt / self.SLOW))
+            self.speed += (self.SPEED * (self.FASTER if self.running else 1) * self.down - self.speed) * (1 - math.exp(-dt / self.SLOW))
             self.rest = getattr(self, "rest", 0.0) + self.speed * dt
             if self.rest >= 0.05:
                 n = int(self.rest / 0.05)
@@ -49,6 +51,7 @@ class Moving:
                 was = self.pos
                 self.move(n * 0.05 + 1e-6, 0)
                 self.walked = getattr(self, "walked", 0.0) + math.dist(was, self.pos)
+                self.ran += math.dist(was, self.pos) * self.running
 
 
 class FakeHands:
@@ -61,7 +64,10 @@ class FakeHands:
         return True
 
     def let_go(self, name):
-        self.w.down = False
+        if name == farm.KEYMAP["run"]:
+            self.w.running = False
+        else:
+            self.w.down = False
         return True
 
 
@@ -86,11 +92,11 @@ class Walks:
             self.one = asyncio.Lock()
         async with self.one:
             w.go(0.02)
-            if a["keys"] != "w":
+            if a["keys"] not in ("w", "run+w"):
                 w.move(getattr(w, "moved_by", lambda s: 0.5 + 2.45 * s)(a["seconds"]) * w.rng.uniform(.85, 1.1), {"s": 180, "a": -90, "d": 90}[a["keys"]])
                 w.go(a["seconds"] + 0.08)
                 return
-            w.down, until = True, w.t + a["seconds"]
+            w.down, w.running, until = True, a["keys"] == "run+w", w.t + a["seconds"]
             w.ways += 1
             while w.t < until - 1e-9:
                 t = w.t
@@ -98,7 +104,7 @@ class Walks:
                     await YIELD(0)
                 if w.t == t:  # nobody's looking meanwhile
                     w.go(min(0.02, until - w.t))
-            w.down = False
+            w.down = w.running = False
             w.go(0.06)
 
     async def glance(self):
@@ -211,6 +217,48 @@ class TestOneGo(test_house_trip.TestHouseTrip):
                     self.assertTrue(ok)
                     took[go] += w.t
         self.assertLess(took[True], 0.65 * took[False], took)
+
+    def test_runs_straight_stretches(self):
+        """Quicker, and it still ends up in the right place, walking."""
+        took = {}
+        for run in (False, True):
+            took[run] = 0.0
+            for seed in range(12):
+                with mock.patch.object(farm, "RUN", run):
+                    ok, w, bot = self.between((12.4, 18.3), (20.8, 18.3), d=30 * seed, seed=seed)
+                self.assertTrue(ok, self.said)
+                self.assertLess(math.dist(w.pos, (20.8, 18.3)), 0.9)
+                self.assertNotIn("blocked", self.said)
+                self.assertGreater(w.ran, 4) if run else self.assertEqual(w.ran, 0)
+                self.assertFalse(w.running)
+                took[run] += w.t
+        self.assertLess(took[True], 0.88 * took[False], took)
+
+    def test_no_waiting_once_its_there(self):
+        """2026-12-23: with a walking speed learned too low, W's time wasn't up yet for half a second after every walk."""
+        with mock.patch.object(learned, "walk_model", return_value=(3.0, 0.25)), mock.patch.object(farm, "RUN", False):
+            ok, w, bot = self.between((12.4, 18.3), (20.8, 18.3))
+            self.assertTrue(ok)
+            self.assertAlmostEqual(bot.pace, w.SPEED, delta=0.35)
+            slow = w.t
+            with mock.patch.object(farm.Bot, "pace", bot.pace):
+                ok, w, _ = self.between((12.4, 18.3), (20.8, 18.3))
+            self.assertTrue(ok)
+            self.assertLess(w.t, slow - 0.3)
+
+    def test_walks_round_corners_and_short_ways(self):
+        for seed in range(12):
+            ok, w, _ = self.between((16.3, 20.4), (16.3, 14.4), d=30 * seed, seed=seed)
+            self.assertTrue(ok, self.said)
+            corner = w.ran
+            ok, w, _ = self.between((16.3, 18.3), (18.9, 18.3), d=30 * seed, seed=seed)
+            self.assertTrue(ok, self.said)
+            self.assertEqual((corner, w.ran), (0, 0))
+
+    def test_a_run_doesnt_change_the_walking_speed_it_learns(self):
+        with mock.patch.object(learned, "add_walk_sample") as add:
+            self.between((12.4, 18.3), (20.8, 18.3))
+            self.assertTrue(all(c.args[1] < 3 for c in add.call_args_list), add.call_args_list)
 
     def test_faster_or_slower_player_and_wild_readings(self):
         for speed in (2.4, 5.5):

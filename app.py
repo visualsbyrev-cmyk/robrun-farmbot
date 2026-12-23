@@ -60,6 +60,7 @@ DEFAULTS = {
     "key_left": "a",
     "key_right": "d",
     "key_transfer": "ctrl",
+    "key_run": "shift",
     "keys_set": False,        # the player has confirmed the keybinds once
 }
 OVERLAY_POS = ("top-right", "top-middle", "bottom-middle", "custom")

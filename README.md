@@ -140,7 +140,8 @@ harvested in `schedule.json`. The rest is the same in every base and built in (`
 - **Fast harvests.** It moves on as soon as the table's Harvest option greys out (~7 s).
 - **Knows a harvest really started** by the game's HARVEST progress bar. If pressing your interact key
   doesn't start one, it stops and tells you to check your keybinds instead of trying forever.
-- **Uses your keybinds** for everything it presses (interact, inventory, WASD, quick transfer).
+- **Runs the straight stretches** (Shift, or your own run key) and walks the last bit, round corners and through doors.
+- **Uses your keybinds** for everything it presses (interact, inventory, WASD, quick transfer, run).
 - **Banks during downtime** and never presses interact with the safe open (that's Take All there).
 - **Stops when the safe is full** (and your bag too) instead of walking to tables it can't harvest, or
   **carries the weed to your other safes** and closes every door behind it (each one checked shut on screen;

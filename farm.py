@@ -45,6 +45,10 @@ MAX_HOLD = 1.5          # s: longest W hold before looking again (once the walki
 MAX_STRIDE = 3.0        # s: longest W hold while steering along the way (the next one follows on without a stop)
 WALK_SPEED = 3.9        # px a second with W down, until it's learned (300 steps on 2026-12-21: 0.25 s = 1.2, 0.45 s = 2.0)
 STRIDE = os.environ.get("ROBRUN_STRIDE", "1") != "0"  # walk in one go; 0 = step, stop and look, step (as up to 1.9.1)
+RUN = os.environ.get("ROBRUN_RUN", "1") != "0"  # hold the run key as well on straight stretches (never through doors)
+RUN_SPEED = 6.0         # px a second running (measured 2026-12-23: 6.1, against 4.1 walking)
+RUN_OUT = 1.6           # px before a corner or the end: back to walking, so it gets there as exactly as ever
+RUN_MIN = 1.8           # px: a shorter stretch isn't worth running
 MAIN_RECHECK = 2 * 3600 # s: once the main safe was full, go straight to the other safes for this long
 STORAGE_DOWN = (220, 180)  # tilts (one after the other) that bring a nightstand's prompt into view
 GROW_ROOM_DOWN = (*STORAGE_DOWN, 160)  # in the grow room one more, for a small nightstand
@@ -64,9 +68,10 @@ SAFE_TILT = 350         # tilt up while searching for the safe (walls visible, n
 SAFE_HEADING = -45      # compass heading (deg east of north) toward the safe room
 
 # The player's own keybinds (the app asks for them before the first Start). The code says "w", "a", "s",
-# "d", "interact", "inventory", "transfer"; Bot.call() turns those into the player's keys, so a game set
+# "d", "interact", "inventory", "transfer", "run"; Bot.call() turns those into the player's keys, so a game set
 # up with F to interact (seen on a friend's PC: E did nothing) works the same as the default E.
-KEYMAP = {"w": "w", "a": "a", "s": "s", "d": "d", "interact": "e", "inventory": "tab", "transfer": "ctrl"}
+KEYMAP = {"w": "w", "a": "a", "s": "s", "d": "d", "interact": "e", "inventory": "tab", "transfer": "ctrl",
+          "run": "shift"}
 
 
 class DoorError(Exception):
@@ -1035,6 +1040,7 @@ class Bot:
         """W up now, and wait until WindowPilot is done with its hold (nothing else gets through before that)."""
         while not hold.done():
             self.hands.let_go(KEYMAP["w"])
+            self.hands.let_go(KEYMAP["run"])
             await asyncio.sleep(0.03)
         await hold
 
@@ -1045,7 +1051,9 @@ class Bot:
 
         Two things keep it from swerving (first real run, 2026-12-22: it spun round at every corner). A turn only shows up
         a picture or two later, so turns no picture has shown yet are remembered instead of made again. And it heads for
-        a spot on the way a little further on, not for the next corner, which can be anywhere once it's near."""
+        a spot on the way a little further on, not for the next corner, which can be anywhere once it's near.
+
+        Straight stretches are run: the run key is down as well, and let go of a little before the next corner or the end."""
         import math
         path = [tuple(me)] + [tuple(q) for q in ways]
         at = [0.0]   # how far along the way each point is
@@ -1054,7 +1062,7 @@ class Bot:
         far, done, start = at[-1], 0.0, me
         ahead = 1.6 if self.outside else 1.2
         model = learned.walk_model()
-        v = model[0] if model else WALK_SPEED
+        pace = v = self.pace or (model[0] if model else WALK_SPEED)
 
         def wrap(x):
             return (x + 180) % 360 - 180
@@ -1077,8 +1085,20 @@ class Bot:
             x, y = spot(done + ahead)
             return wrap(math.degrees(math.atan2(x - q[0], y - q[1])) - facing)
 
+        def bend(s):
+            """How sharp the way turns s px along it, in degrees."""
+            (ax, ay), (bx, by), (cx, cy) = spot(s - 1), spot(s), spot(s + 1)
+            return abs(wrap(math.degrees(math.atan2(cx - bx, cy - by) - math.atan2(bx - ax, by - ay))))
+        slow = [s for s in at[1:-1] if s > 0.05 and bend(s) > 35] + [far]
+
+        def run_to(s):
+            """Up to how far along the way to run from s, or None: it's too short, or there's a corner."""
+            end = next((c for c in slow if c > s), far) - RUN_OUT
+            return end if RUN and end - s >= RUN_MIN else None
+
         def hold_for(px):
-            return round(max(0.12, min(MAX_STRIDE, (px - self.coast) / v + 0.15)), 2)
+            quick = max(0.0, fast - (far - px)) if fast else 0.0
+            return round(max(0.12, min(MAX_STRIDE, quick / RUN_SPEED + (px - quick - self.coast) / (pace if ran else v) + 0.15)), 2)
         looks = []
         shown, sent = h, []   # heading in the last picture; turns sent since that no picture has shown yet: (time, degrees)
         e = off(me, h)
@@ -1088,10 +1108,21 @@ class Bot:
         if far < 1.0:  # over before the first picture is in
             await self.walk(max(0.17, 0.15 + far * 0.085))
             return "look", ways
+
+        async def hold_on(first, secs):
+            """Hold on for longer once the hold before is over, unless we're there by then."""
+            await first
+            if not over:
+                await self.call("hold_key", keys="run+w" if fast and fast - done > 0.5 else "w", seconds=secs)
+        over = False
+        fast = run_to(0.0)
+        ran, since = fast is not None, 0.0   # since: when it last went from running to walking or back
+        if ran:
+            v = RUN_SPEED
         secs = hold_for(far)
         t0 = time.time()
         until = t0 + secs
-        hold = asyncio.create_task(self.call("hold_key", keys="w", seconds=secs))
+        hold = asyncio.create_task(self.call("hold_key", keys="run+w" if ran else "w", seconds=secs))
         seen, how = [(t0, me)], "look"
         try:
             await asyncio.sleep(0)
@@ -1100,7 +1131,7 @@ class Bot:
                     break
                 t = time.time()
                 got = await self.glance()
-                if got is None or math.dist(got[2], seen[-1][1]) > 1.0 + 7 * (t - seen[-1][0]):
+                if got is None or math.dist(got[2], seen[-1][1]) > 1.0 + (8.5 if ran else 7) * (t - seen[-1][0]):
                     if time.time() - max(seen[-1][0], t0 + 0.2) > 0.6:
                         break  # no reading, or places we can't have got to: never walk on blind
                     continue
@@ -1121,7 +1152,7 @@ class Bot:
                     if moved < 0.2:
                         how = "blocked"
                         break
-                    if done < at[1]:
+                    if done < at[1] and old[0] > max(since, t0) + 0.2 * ran:
                         v = 0.6 * v + 0.4 * max(1.5, min(7.0, moved / (t - old[0])))
                 lag = min(0.4, time.time() - t)   # the picture is this old: where we are by now
                 a = math.radians(h)
@@ -1131,8 +1162,11 @@ class Bot:
                 looks.append((round(t - t0, 2), round(h), round(more), *(round(c, 2) for c in (*me, done))))
                 if (to_safe and px < 2 and inventory.safe_prompt(img)) or px <= self.coast:
                     how = "there" if math.dist(now, path[-1]) < 1.0 else "look"
-                    self.stopped = (now, h, len(path) == 2 and (time.time() - t0, start))
+                    self.stopped = (now, h, len(path) == 2 and not ran and (time.time() - t0, start))
                     break
+                if fast and done + 0.12 * v >= fast:  # by the next look it'd be too late
+                    self.hands.let_go(KEYMAP["run"])
+                    fast, v, since = None, pace, time.time()
                 e = max(-75.0, min(75.0, off(now, h + more)))
                 if abs(e) > 4:
                     counts = int(e * COUNTS_PER_DEG)
@@ -1140,33 +1174,40 @@ class Bot:
                         self.yaw += counts
                         sent.append((time.time(), e))
                 if until - time.time() < 0.25 and px > self.coast + 0.6:  # not there when the time is up: straight on
+                    if not fast:
+                        fast = run_to(done)
+                        if fast:
+                            ran, v, since = True, RUN_SPEED, time.time()
                     first, secs = hold, hold_for(px)
                     until = max(until, time.time()) + secs
-                    hold = asyncio.create_task(self._after(first, secs))
+                    hold = asyncio.create_task(hold_on(first, secs))
         finally:
+            over = True
             await self.let_go(hold)
             self.walk_stuck, self._thumb = 0, None
-            self.note_walk(t0, path, how, looks)
+            on = [x for x in looks if x[0] > 0.4]   # at full speed by then
+            if not ran and how != "blocked" and on and on[-1][0] - on[0][0] >= 0.4:
+                p = max(1.5, min(7.0, (on[-1][-1] - on[0][-1]) / (on[-1][0] - on[0][0])))
+                self.pace = 0.7 * (self.pace or p) + 0.3 * p
+            self.note_walk(t0, path, how, looks, ran)
         k = next((k for k in range(1, len(at) - 1) if at[k] > done + 0.3), len(at) - 1)
         return how, path[k:]
 
     log_dir = None
 
-    def note_walk(self, t0, path, how, looks):
+    def note_walk(self, t0, path, how, looks, ran=False):
         """One line per walk in the run's folder (walks.jsonl), to see afterwards how straight it went."""
         if self.log_dir:
             try:
                 with open(os.path.join(self.log_dir, "walks.jsonl"), "a") as f:
-                    f.write(json.dumps({"t": round(t0, 1), "way": [[round(c, 2) for c in p] for p in path], "how": how, "looks": looks}) + "\n")
+                    f.write(json.dumps({"t": round(t0, 1), "way": [[round(c, 2) for c in p] for p in path], "how": how, "ran": ran, "looks": looks}) + "\n")
             except OSError:
                 pass
 
+    pace = None       # px a second along the way, walking: from this session's own walks. The learned steps say 3.4 where
+                      # it's 4.1 (2026-12-23), and W was held that much too long: half a second of waiting at the end of a walk
     coast = 0.4       # px the player still moves after W is let go; corrected after every walk
     stopped = None    # (where, heading) W was let go of at the end of the last walk
-
-    async def _after(self, first, secs):
-        await first
-        await self.call("hold_key", keys="w", seconds=secs)
 
     async def glance(self):
         """A look while walking: (picture, heading, where the player really stands), or None. Never stops or turns."""
@@ -2665,6 +2706,7 @@ def on_stop():
     """F8 or Stop: let go of W at once, instead of when WindowPilot's hold is over."""
     if BOT and BOT.hands:
         BOT.hands.let_go(KEYMAP["w"])
+        BOT.hands.let_go(KEYMAP["run"])
     if BOT and BOT.times:
         BOT.timing_report()
 
@@ -2684,7 +2726,7 @@ async def main(a):
                 bot.min_free = a.min_free
                 KEYMAP.update({"w": a.key_forward, "s": a.key_back, "a": a.key_left, "d": a.key_right,
                                "interact": a.key_interact, "inventory": a.key_inventory,
-                               "transfer": a.key_transfer})
+                               "transfer": a.key_transfer, "run": a.key_run})
                 print("  keys: " + ", ".join(f"{k}={v}" for k, v in KEYMAP.items()))
                 global BOT
                 BOT = bot
@@ -3165,6 +3207,7 @@ if __name__ == "__main__":
     ap.add_argument("--key-left", default="a")
     ap.add_argument("--key-right", default="d")
     ap.add_argument("--key-transfer", default="ctrl", help="held while clicking to quick-transfer into the safe")
+    ap.add_argument("--key-run", default="shift", help="held while walking to run")
     try:
         asyncio.run(main(ap.parse_args()))
     except KeyboardInterrupt:

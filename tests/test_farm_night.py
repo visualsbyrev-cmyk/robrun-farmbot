@@ -28,7 +28,7 @@ ARGS = dict(goto=None, pick="nearest", max_harvests=500, harvest_wait=12, idle_w
             deposit_only=False, bank_now=False, check_bag=False, door_test=False, storage_now=False, check_house=False, skip_safes=0,
             fast_harvest=True, tour_every=600, no_idle_bank=False, no_patrol=False, patrol=False, no_direct_capture=True,
             grow_room_only=True, key_interact="e", key_inventory="tab", key_forward="w", key_back="s", key_left="a",
-            key_right="d", key_transfer="ctrl")
+            key_right="d", key_transfer="ctrl", key_run="shift")
 
 
 SAFE_AT = tuple(s["name"] for s in basemap.HOUSE if "safe" in s)
