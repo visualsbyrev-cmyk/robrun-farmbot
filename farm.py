@@ -135,6 +135,9 @@ class Bot:
             args["keys"] = player_keys(args["keys"])
         if args.get("modifiers"):
             args["modifiers"] = player_keys(args["modifiers"])
+        if name in ("click", "scroll", "drag") and args.get("mode") == "foreground" and self.hands is not None and self.hands.on_top():
+            print("  another window was lying over the game: the game is on top again")
+            await asyncio.sleep(0.05)
         r = await self.s.call_tool(name, args)
         self._t(f"wp.{name}", t0)
         txt = " ".join(c.text for c in r.content if c.type == "text")

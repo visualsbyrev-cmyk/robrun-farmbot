@@ -46,9 +46,30 @@ class Hands:
         self.hwnd = int(hwnd)
         self.user32 = ctypes.WinDLL("user32")
         self.user32.GetForegroundWindow.restype = ctypes.c_void_p
+        self.user32.GetWindow.restype = ctypes.c_void_p
+        self.user32.GetWindow.argtypes = [ctypes.c_void_p, wintypes.UINT]
+        self.user32.IsWindowVisible.argtypes = [ctypes.c_void_p]
+        self.user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        self.user32.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p] + [ctypes.c_int] * 4 + [wintypes.UINT]
 
     def ready(self):
         return int(self.user32.GetForegroundWindow() or 0) == self.hwnd
+
+    def on_top(self):
+        """Put the game above every other window, if it's the one being played and one lies over it all the same. True if
+        it had to. Clicks and the mouse wheel go to the window under the pointer, not to the one in front (2026-12-23: the
+        app had opened over the game without taking the focus, and the wheel scrolled the app)."""
+        if not self.ready():
+            return False  # WindowPilot brings it to the front, and that puts it on top
+        above = self.user32.GetWindow(self.hwnd, 3)  # the next one above it
+        for _ in range(500):
+            if not above:
+                return False
+            if self.user32.IsWindowVisible(above) and not self.user32.GetWindowLongW(above, -20) & 0x8:  # (always-on-top ones stay)
+                # top, without moving, resizing or focusing anything, and without waiting for the game
+                return bool(self.user32.SetWindowPos(self.hwnd, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000))
+            above = self.user32.GetWindow(above, 3)
+        return False
 
     def _send(self, inp):
         return self.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT)) == 1

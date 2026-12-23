@@ -368,6 +368,23 @@ class TestHands(unittest.TestCase):
             self.assertFalse(h.let_go("w"))
             send.assert_not_called()
 
+    def test_on_top_before_a_click(self):
+        """2026-12-23: the app's window lay over the game, and the mouse wheel went to the app."""
+        TOPMOST = 0x8
+        for windows, raised in (([], False), ([(5, True, TOPMOST), (6, False, 0)], False), ([(5, True, TOPMOST), (7, True, 0)], True)):
+            h = hands.Hands(12)
+            chain = [12] + [w for w, _, _ in windows]
+            seen, style = {w: v for w, v, _ in windows}, {w: s for w, _, s in windows}
+            h.user32 = mock.Mock(GetWindow=lambda w, _: chain[chain.index(w) + 1] if chain.index(w) + 1 < len(chain) else None,
+                                 IsWindowVisible=seen.get, GetWindowLongW=lambda w, _: style[w])
+            with mock.patch.object(h, "ready", return_value=True):
+                self.assertEqual(h.on_top(), raised, windows)
+            self.assertEqual(h.user32.SetWindowPos.call_count, int(raised))
+            h.user32.SetWindowPos.reset_mock()
+            with mock.patch.object(h, "ready", return_value=False):  # not the window being played: leave it alone
+                self.assertFalse(h.on_top())
+            h.user32.SetWindowPos.assert_not_called()
+
     def test_keys(self):
         self.assertEqual(hands.key_code("w"), 0x57)
         self.assertEqual(hands.key_code("up"), 0x26)
