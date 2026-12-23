@@ -182,7 +182,8 @@ Double-click **ROB RUN Farm Bot** on your desktop (or `Open App.bat`). In the ap
 - **Live view**: the bot's latest screenshot, every 2 seconds (Farm tab, the switch above the tables)
 - **Activity**: harvests, deposits, safe trips and problems, in plain words (**Full log** for everything,
   **Send report** when something went wrong)
-- **Large safe**: the safe's $ value from the last time the bot had it open (read with Windows' built-in OCR)
+- **In storage**: the $ value of your safe or nightstand (of all of them together with two grow farms or a house) from
+  the last time the bot had it open (read with Windows' built-in OCR)
 - **Settings**: wait time, how often to walk round the tables, bag checks, when to deposit, when to stop.
   Saved in `settings.json`; used the next time you press Start
 - **My base**: what the bot has learned about your base, and **Forget my base** if it keeps walking to the wrong places.

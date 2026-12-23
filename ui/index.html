@@ -336,7 +336,7 @@ ol.steps b{font-weight:700}
         <div class="view" id="liveV" hidden><span class="empty" id="viewEmpty">Shows up once the bot is running.</span><img id="frame" alt=""><span class="chip gr live" id="live">● Live</span></div>
       </div>
       <div class="plate safe">
-        <span class="cap">Large safe</span><span class="cap right" id="safeSeen">not opened yet</span>
+        <span class="cap" id="safeCap">In storage</span><span class="cap right" id="safeSeen">not opened yet</span>
         <div class="money"><span id="safeVal"></span><img id="safeImg" alt="safe value"><span id="safeNone" class="sub">Shows after the first deposit.</span></div>
         <div class="right"><span class="cap">This session</span><b id="earned">$0</b></div>
       </div>
@@ -631,6 +631,9 @@ function render(s) {
     safeStamp = s.safe_seen; $("safeVal").textContent = "";
     $("safeImg").src = `/api/safe.png?t=${TOKEN}&v=${Date.now()}`; $("safeImg").style.display = "block"; $("safeNone").style.display = "none";
   }
+  const parts = {};  // two grow farms: what's in each one's storage (and in the house)
+  (s.storages || []).forEach(p => { if (p.value != null) parts[p.name] = (parts[p.name] || 0) + p.value; });
+  $("safeCap").textContent = "In storage" + (Object.keys(parts).length > 1 ? ": " + Object.keys(parts).sort().map(k => `${k} ${short(parts[k])}`).join(", ") : "");
   $("safeSeen").textContent = s.safe_seen ? `seen ${s.safe_seen}` : "not opened yet";
 
   const L = s.learned;

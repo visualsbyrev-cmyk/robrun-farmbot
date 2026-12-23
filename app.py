@@ -349,6 +349,7 @@ def status():
     lrn = {"tables": tc if tc is not None else len(learned.table_spots(own=True)), "safe": learned.safe() is not None,
            "map": learned.angle_sum() is not None, "home": learned.home() is not None,
            "house": learned.house_safes()}
+    places = storages()
     return {
         "state": state, "mode": BOT.mode, "error": error, "overlay_move": OVERLAY_MOVE["on"],
         "uptime": int(time.time() - BOT.started) if running and BOT.started else 0,
@@ -356,7 +357,7 @@ def status():
         "bag_free": int(free[-1][0]) if free else None, "bag_size": int(free[-1][1]) if free else None,
         "last_harvest": last_h[-1] if last_h else None,
         "doing": doing[:140], "feed": feed[-30:][::-1],
-        "safe_value": safe_value(),
+        "safe_value": safe_value(places), "storages": places,
         "schedule": schedule_info(),
         "per_hour": round(harvests / (time.time() - BOT.started) * 3600, 1)
         if running and BOT.started and time.time() - BOT.started > 900 else None,
@@ -614,6 +615,8 @@ def safe_crop():
 
 
 _safe_last = [None]  # the last one that could be read
+_ocr_one = threading.Lock()
+STORED = os.path.join(RUNS, "_stored.json")  # {place: {"t": when, "value": $}}
 _safe_cache = {}  # screenshot path -> value in $ (or None if it couldn't be read for sure)
 
 
@@ -640,13 +643,8 @@ def _ocr_value(img, scale):
     return int(m[1].replace(".", "")) if m else None
 
 
-def safe_value():
-    """$ value of the safe from the last time the bot had it open and the number could be read (the game's info box
-    about an item sometimes covers it). None = not read yet."""
-    fs = safe_frames_saved()
-    if not fs:
-        return _safe_last[0]
-    f = fs[-1]
+def _value_on(f):
+    """The $ on a picture of an open storage, or None: it's being read (in the background), or can't be."""
     if f not in _safe_cache:
         _safe_cache[f] = None  # reading (in the background)
 
@@ -655,11 +653,50 @@ def safe_value():
             img = cv2.imread(f)
             if img is None:
                 return
-            a, b = _ocr_value(img, 4), _ocr_value(img, 6)
+            with _ocr_one:  # (two storages at once would write over each other's picture)
+                a, b = _ocr_value(img, 4), _ocr_value(img, 6)
             _safe_cache[f] = a if a is not None and (a == b or b is None) else (b if a is None else None)
-            _safe_last[0] = _safe_cache[f] if _safe_cache[f] is not None else _safe_last[0]
         threading.Thread(target=work, daemon=True).start()
-    return _safe_cache[f] if _safe_cache[f] is not None else _safe_last[0]
+    return _safe_cache[f]
+
+
+def storages():
+    """[{name, value, seen}] of each storage the bot has put weed into in this base: with two grow farms (and the
+    house) there are several. The values are kept in a file: the pictures they were read from get deleted."""
+    import learned
+    try:
+        with open(STORED, encoding="utf-8") as f:
+            kept = json.load(f)
+    except (OSError, ValueError):
+        kept = {}
+    now, out = dict(kept), []
+    for place, (shot, t) in learned.stored().items():
+        f = os.path.join(RUNS, *shot.split("/"))
+        v = kept[place]["value"] if kept.get(place, {}).get("t") == t else _value_on(f) if os.path.exists(f) else None
+        if v is not None:
+            now[place] = {"t": t, "value": v}
+        elif t - kept.get(place, {}).get("t", 0) < 6 * 3600:
+            v = kept[place]["value"]  # the newest picture can't be read (yet): what it was before
+        out.append({"name": f"Farm {place}" if place in ("1", "2") else "House", "value": v, "t": t})
+    if now != kept:
+        try:
+            with open(STORED, "w", encoding="utf-8") as f:
+                json.dump(now, f)
+        except OSError:
+            pass
+    return out
+
+
+def safe_value(places=None):
+    """$ in the storage (all of them together) from the last time the bot had it open and the number could be read
+    (the game's info box about an item sometimes covers it). None = not read yet."""
+    known = [p["value"] for p in places or [] if p["value"] is not None]
+    if known:
+        return sum(known)
+    fs = safe_frames_saved()
+    v = _value_on(fs[-1]) if fs else None
+    _safe_last[0] = v if v is not None else _safe_last[0]
+    return _safe_last[0]
 
 
 # ---------------------------------------------------------------- auto-update

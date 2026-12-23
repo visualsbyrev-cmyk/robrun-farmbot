@@ -2,12 +2,15 @@
 the pretend base of test_farm_night; walking over the middle of the yard turns the pretend world round as well."""
 import math
 import os
+import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import app  # noqa: E402
 import farm  # noqa: E402
 import farmsetup  # noqa: E402
 import hotkey  # noqa: E402
@@ -220,5 +223,59 @@ class TestTwoFarms(unittest.TestCase):
 
 
 del mid, DOORS
+class TestMoneyInEveryStorage(unittest.TestCase):
+    """The app showed only the storage opened last: $460k in the second farm, $1.3M in the first one left out."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.read = {}
+        for p in (mock.patch.dict(learned._D, {}, clear=True), mock.patch.object(learned, "_save", lambda: None),
+                  mock.patch.object(app, "RUNS", self.tmp), mock.patch.object(app, "STORED", os.path.join(self.tmp, "_stored.json")),
+                  mock.patch.object(app, "_value_on", lambda f: self.read.get(os.path.basename(f))), mock.patch.object(app, "_safe_last", [None])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def picture(self, place, name, value):
+        os.makedirs(os.path.join(self.tmp, "run"), exist_ok=True)
+        path = os.path.join(self.tmp, "run", name)
+        open(path, "w").close()
+        self.read[name] = value
+        bot = farm.Bot.__new__(farm.Bot)
+        bot.safe_shot = path
+        bot.note_storage(place)
+        self.assertIsNone(bot.safe_shot)
+        return path
+
+    def value(self):
+        return app.safe_value(app.storages())
+
+    def test_both_farms_and_the_house_together(self):
+        self.assertIsNone(self.value())
+        old = self.picture(1, "1_safe_done.jpg", 1300000)
+        self.assertEqual(self.value(), 1300000)
+        self.picture(2, "2_safe_done.jpg", 460000)
+        self.picture("garage", "3_safe_done.jpg", 40000)
+        self.assertEqual(self.value(), 1800000)
+        self.assertEqual([p["name"] for p in app.storages()], ["Farm 1", "Farm 2", "House"])
+        os.remove(old)  # old runs get deleted: the value stays
+        self.assertEqual(self.value(), 1800000)
+
+    def test_a_picture_that_cannot_be_read(self):
+        self.picture(1, "1_safe_done.jpg", 1300000)
+        self.value()
+        with mock.patch("time.time", lambda t=time.time(): t + 60):
+            self.picture(1, "2_safe_done.jpg", None)
+        self.assertEqual(self.value(), 1300000)  # what it was before
+        self.read["2_safe_done.jpg"] = 1700000
+        self.assertEqual(self.value(), 1700000)
+
+    def test_another_base_starts_at_nothing(self):
+        self.picture(1, "1_safe_done.jpg", 1300000)
+        self.value()
+        learned._D.clear()
+        self.assertEqual(app.storages(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

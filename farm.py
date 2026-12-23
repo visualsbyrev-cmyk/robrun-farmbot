@@ -175,6 +175,7 @@ class Bot:
         t0 = time.perf_counter()
         path = os.path.join(self.log_dir, f"{self.n:05d}{tag}.jpg")
         cv2.imwrite(path, img)
+        self.shot = path
         self.frames.saved(path)
         self._t("save_frame", t0)
         if inventory.error_screen(img):
@@ -699,6 +700,7 @@ class Bot:
         img = await self._see_safe()
         img, _ = await self.see("_safe_done")
         bag = inventory.bag_summary(img) if inventory.safe_open(img) else None
+        self.safe_shot = self.shot if bag else None
         left = bag["weed"] if bag else []
         print(f"  weed stacks still in bag: {len(left)}")
         self.safe_full = full or bool(left) and not room  # with an empty slot in view it isn't full, whatever went wrong
@@ -773,6 +775,14 @@ class Bot:
         else:
             return True  # still open
         return await self.open_safe_here() and await self.settled_safe() is not None
+
+    shot = safe_shot = None  # file of the last picture; of the last one with the storage open after a deposit
+
+    def note_storage(self, place):
+        """For the app: this picture shows how much is in that storage."""
+        if self.safe_shot:
+            learned.add_stored(place, "/".join(self.safe_shot.replace("\\", "/").split("/")[-2:]))
+            self.safe_shot = None
 
     async def _see_safe(self):
         """A screenshot of the safe screen without one of the game's notices sliding over its top row."""
@@ -2083,6 +2093,7 @@ class Bot:
         if not learned.nightstand():
             learned.add_safe(p, self.h_ref, list(self.trail[:-1]))
         n = await self.deposit()
+        self.note_storage(learned.farm())
         if getattr(self, "nightstand_tilted", False):
             await self.level_camera()
             self.nightstand_tilted = False
@@ -2484,7 +2495,9 @@ class Bot:
         if key and (seen or not known):
             learned.house_slot(key, bool(seen), low=bool(seen) and seen[0] in prompt.NIGHTSTANDS)
         try:
-            return await self.store_in_front(sf, seen)
+            r = await self.store_in_front(sf, seen)
+            self.note_storage(key or f"{sf['pos'][0]:.0f},{sf['pos'][1]:.0f}")
+            return r
         finally:
             await self.level_camera()  # level again for the walk and the doors
 

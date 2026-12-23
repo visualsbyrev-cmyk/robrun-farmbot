@@ -517,6 +517,19 @@ def forget_slots():
         _save()
 
 
+def add_stored(place, shot):
+    """The newest picture (run folder/file) of an open storage with the weed in it; the app reads its $ from that.
+    `place`: "1" / "2" for the grow farms' own storage, otherwise the house's place."""
+    import time
+    _D.setdefault("stored", {})[str(place)] = [shot, round(time.time())]
+    _save()
+
+
+def stored():
+    """{place: (picture, when)}, only of this base."""
+    return {k: tuple(v) for k, v in _D.get("stored", {}).items()}
+
+
 # ---------------------------------------------------------------- learned from the bot's own moves
 # Every walk step (W held for t seconds, then the minimap distance it moved) and every spot where a door
 # or safe prompt actually showed up. The bot uses them to hold W for the right time in one go, and to walk
