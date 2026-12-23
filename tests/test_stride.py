@@ -88,6 +88,9 @@ class Walks:
     async def keys(self, a):
         """WindowPilot's hold_key."""
         w = self.w
+        if hasattr(w, "stir"):
+            w.stir()
+        self.stepped = w.t
         if self.one is None:
             self.one = asyncio.Lock()
         async with self.one:

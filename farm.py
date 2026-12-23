@@ -56,6 +56,7 @@ STORAGE_MIN_FREE = 3    # the house trip only with the bag full: fewer free slot
 FARM_TRIP = 35          # s before a table in the other farm is ready: set off (31 to 41 s on the first night)
 FARM_STAY = 100         # s: a table in this farm that's ready within this time comes first
 FARM_RETRY = 20 * 60    # s: the other farm couldn't be reached: try again after this
+STAND_STILL = 8 * 60    # s: take a step after this long. The game puts a player out of the server 30 min after the last one
 LOOKAHEAD = 3.0         # px: follow_path aims at the path this far ahead instead of stopping at each point
 COUNTS_PER_DEG = 19.4   # mouse counts per degree of camera turn (measured: 700 counts = 36 deg on the minimap/compass)
 FULL_TURN = int(360 * COUNTS_PER_DEG)
@@ -131,6 +132,8 @@ class Bot:
         while hotkey.paused.is_set():  # Pause key: hold every action (input and screenshots) until resumed
             await asyncio.sleep(0.2)
         t0 = time.perf_counter()
+        if name == "hold_key":
+            self.stepped = time.time()
         if name in ("hold_key", "press_key"):
             args["keys"] = player_keys(args["keys"])
         if args.get("modifiers"):
@@ -1699,8 +1702,18 @@ class Bot:
 
     saw_menu = False
 
+    stepped = 0.0  # when the player last took a step
+
+    async def stretch(self):
+        """A step back and forth when we've been standing still for a while. All tables ripen together after a few rounds, so
+        there are 40 minutes between two of them, and the game drops a player who doesn't move for 30 (2026-12-23, at 10:08
+        and 17:10: both 30 min and 15 s after the last step)."""
+        if time.time() - self.stepped > STAND_STILL:
+            for key in ("s", "w"):
+                await self.call("hold_key", keys=key, seconds=0.3)
+
     async def watch(self, seconds, sched=None, icons=True) -> bool:
-        """Wait up to `seconds` without input, taking a screenshot every ~10 s. True as soon as something
+        """Wait up to `seconds` in one place, taking a screenshot every ~10 s. True as soon as something
         ready shows up; False when the time is up or a scheduled table falls due."""
         t_end = time.time() + seconds
         while time.time() < t_end:
@@ -1708,6 +1721,8 @@ class Bot:
             await asyncio.sleep(min(10.0 if left > 22 else 2.0, max(0.0, left)))
             if time.time() >= t_end:
                 break
+            if t_end - time.time() > 20:
+                await self.stretch()
             _, d = await self.see("_watch")
             if d["harvest_menu"] or (icons and d["ready"] and await self.still_ready()):
                 self.saw_menu = bool(d["harvest_menu"])  # right in front of us: the main loop takes it from here

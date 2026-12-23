@@ -57,11 +57,15 @@ class Night(World):
         self.trips = []
         self.waits = []
         self.spot, self.luck = None, False
+        self.stirred, self.stood = self.t, 0.0  # the last step, and the longest time without one
         self.bars = True  # the bar on a table's own screen can be read
         self.sparks = sparks  # how often a green spark over a clock makes one picture look like there's a ready sign
         # a switch box or a fan sticks out into the walkway at the table ends, and there's no sliding along it
         self.props = [b for x0, y0, x1, y1 in basemap.ROWS for b in ((x0 - 0.1, y0 - 0.3, x0 + 0.4, y0), (x1 - 0.3, y0 - 0.3, x1 + 0.4, y1),
                                                                      (17.55, y0 - 0.85, 18.2, y0))] if props else []
+
+    def stir(self):
+        self.stood, self.stirred = max(self.stood, self.t - self.stirred), self.t
 
     def move(self, dist, way):
         a = math.radians(self.h - self.d + way)
@@ -173,6 +177,8 @@ class NightBot(farm.Bot):
         if name == "select_window":
             return None, "Selected hwnd 12: 'ROB RUN' (ROB RUN.exe)"
         if name == "hold_key":
+            w.stir()
+            self.stepped = w.t
             was = w.pos
             w.move(w.moved_by(a["seconds"]) * w.rng.uniform(.85, 1.1), {"w": 0, "s": 180, "a": -90, "d": 90}[a["keys"]])
             w.walked += math.dist(was, w.pos)
@@ -331,6 +337,7 @@ class TestNight(unittest.TestCase):
             learned._D.clear()
             learned._D.update(back)
             self.said = out.getvalue()
+        self.assertLess(w.stood, 29 * 60, "the game puts a player who stands still for 30 minutes out of the server")
         return w
 
     def rate(self, w, grow, tables=6, skip=1.2):
