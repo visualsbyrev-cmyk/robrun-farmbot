@@ -24,6 +24,11 @@ EDGE_MARGIN = 5               # px of minimap border ignored when fitting the ou
 # The lines are 2 px wide, so they blend with the ground (saturation ~125, value ~175): at 2560x1440 they
 # have a saturation of 40-50, at 1920x1080 50-65. The old limit of 50 lost half of them at 1920x1080.
 LINE_LO, LINE_HI = (0, 0, 195), (180, 85, 255)
+# The game draws the minimap 2.6% too high: the building's long side is 74.2 px from line to line when it lies flat and 76.1
+# when it stands up (3,248 pictures on 2026-12-23, the same on a clanmate's screen). Close to the middle of the building that
+# hardly matters; in the second grow farm, 35 px away, it moved the reading by up to 1.3 px when turning on the spot.
+STRETCH = math.sqrt(1.026)    # x times this and y divided by it is the true shape
+LINES = (75.19, 48.11)        # the building from the middle of one line to the opposite one, in true px
 MIN_SUPPORT = 0.55            # how much of the rectangle must really be there (door gaps and icons hide some)
 MAX_AWAY = 62                 # px from the player to the middle of the own building
 
@@ -76,22 +81,44 @@ def _completed(r, size, shape):
     return cx, cy, a, max(w, W * 0.97), max(h, H * 0.97)
 
 
-def _settled(white, r, size):
-    """The rectangle moved onto the lines that are really there: its size is known, so each side in view tells
-    where the middle is (a piece that was left out, or a cut-off side, shifts it by up to 2 px otherwise)."""
+def _settled(white, r):
+    """The rectangle moved and turned onto the lines that are really there: its size is known, so each side in view tells
+    where the middle is (a piece that was left out, or a cut-off side, shifts it by up to 2 px otherwise). The middle in
+    minimap px, the angle in the true shape (without the minimap's stretch)."""
+    cx, cy, a, w, h = r
+    a = math.atan2(math.sin(math.radians(a)) / STRETCH, math.cos(math.radians(a)) * STRETCH)
+    cx, cy = cx * STRETCH, cy / STRETCH
+    ys, xs = np.nonzero(white)
+    x, y = xs * STRETCH, ys / STRETCH
+    for reach in (3.5, 1.8, 1.8):  # the grow farms' white blocks stand 2 px beside the lines: left out once it's close
+        c, s = math.cos(a), math.sin(a)
+        u, v = (x - cx) * c + (y - cy) * s, -(x - cx) * s + (y - cy) * c
+        move, turn, sure = [], 0.0, 0.0
+        for along, across, half, other, way in ((u, v, LINES[0] / 2, LINES[1] / 2, -1), (v, u, LINES[1] / 2, LINES[0] / 2, 1)):
+            off = []
+            for side in (1, -1):
+                k = (np.abs(along - side * half) < reach) & (np.abs(across) < other - 3)
+                if k.sum() < 12:
+                    continue
+                d, t = along[k] - side * half, across[k]
+                off.append(float(np.median(d)))
+                if len(d) >= 40 and np.ptp(t) > 25:  # long enough to tell the direction as well
+                    n = float(((t - t.mean()) ** 2).sum())
+                    turn += way * float(((t - t.mean()) * d).sum())
+                    sure += n
+            move.append(sum(off) / len(off) if off else 0.0)
+        cx, cy = cx + move[0] * c - move[1] * s, cy + move[0] * s + move[1] * c
+        if sure:
+            a += math.atan(turn / sure)
+    return cx / STRETCH, cy * STRETCH, math.degrees(a) % 180, w, h
+
+
+def _inside(r):
+    """Is the player inside the rectangle?"""
     cx, cy, a, w, h = r
     c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
-    ys, xs = np.nonzero(white)
-    u, v = (xs - cx) * c + (ys - cy) * s, -(xs - cx) * s + (ys - cy) * c
-    move = []
-    for along, across, half, other in ((u, v, size[0] / 2 - 0.5, size[1] / 2), (v, u, size[1] / 2 - 0.5, size[0] / 2)):
-        off = []
-        for side in (1, -1):
-            d = along[(np.abs(along - side * half) < 4) & (np.abs(across) < other - 3)] - side * half
-            if len(d) >= 12:
-                off.append(float(np.median(d)))
-        move.append(sum(off) / len(off) if off else 0.0)
-    return cx + move[0] * c - move[1] * s, cy + move[0] * s + move[1] * c, a, w, h
+    x, y = PLAYER[0] - cx, PLAYER[1] - cy
+    return abs(x * c + y * s) < w / 2 and abs(-x * s + y * c) < h / 2
 
 
 def _find(white, size):
@@ -105,7 +132,7 @@ def _find(white, size):
     for i in parts:
         x, y, w, h, _a = stats[i]
         hulls[i] = cv2.convexHull(cv2.findNonZero((lab[y:y + h, x:x + w] == i).astype(np.uint8))) + (x, y)
-    best = None
+    best, alone = None, False
     for k in range(len(parts), 0, -1):  # everything white together first: right whenever there's no neighbour
         for some in itertools.combinations(parts, k):
             pts = np.concatenate([hulls[i] for i in some]).astype(np.float32)
@@ -121,11 +148,13 @@ def _find(white, size):
             if s < MIN_SUPPORT:
                 continue
             score = s - 0.002 * away - 2 * abs(r[3] / size[0] - 1) - abs(r[4] / size[1] - 1)
+            alone = k == len(parts) and score > 0.6
+            score += 0.15 * _inside(r)  # a neighbour's walls can be easier to see, but we aren't in there
             if best is None or score > best[0]:
                 best = (score, r)
-        if best is not None and k == len(parts) and best[0] > 0.6:
+        if alone:
             break
-    return None if best is None else _settled(white, best[1], size)
+    return None if best is None else _settled(white, best[1])
 
 
 def outline(img, any_size=False):
@@ -151,7 +180,8 @@ def outline(img, any_size=False):
     pts = cv2.findNonZero(white)
     if pts is None or len(pts) < 40:
         return None
-    cx, cy, a, w, h = _rect(pts)
+    cx, cy, a, w, h = _rect((pts.reshape(-1, 2) * (STRETCH, 1 / STRETCH)).astype(np.float32))
+    cx, cy = cx / STRETCH, cy * STRETCH
     if size:  # this base's building size is known: allow +-25%
         if not (0.75 * size[0] <= w <= 1.25 * size[0] and 0.75 * size[1] <= h <= 1.25 * size[1]):
             return None
@@ -182,7 +212,7 @@ def position(img, heading_deg, o=None, exact=True):
     if h is not None and abs((h - heading_deg + 180) % 360 - 180) < 8:
         heading_deg = h
     cx, cy = o[0], o[1]
-    vx, vy = cx - PLAYER[0], cy - PLAYER[1]          # screen: x right, y down; up = camera forward
+    vx, vy = (cx - PLAYER[0]) * STRETCH, (cy - PLAYER[1]) / STRETCH  # screen: x right, y down; up = camera forward
     h = math.radians(heading_deg)
     e = vx * math.cos(h) - vy * math.sin(h)          # building centre seen from the player, world frame
     n = -vx * math.sin(h) - vy * math.cos(h)

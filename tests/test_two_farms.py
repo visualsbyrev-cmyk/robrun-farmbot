@@ -68,7 +68,8 @@ class TwoBot(fn.NightBot):
 
 
 class TestSecondFarmsMap(unittest.TestCase):
-    """Places on the recorded walk of 2026-12-23 (building coordinates of the base, where the player really stood)."""
+    """Places on the recorded walk of 2026-12-23 (building coordinates of the base, where the player really stood),
+    read again with the minimap's stretch taken out."""
 
     def setUp(self):
         back = dict(learned._D)
@@ -77,7 +78,7 @@ class TestSecondFarmsMap(unittest.TestCase):
         learned._D["base_dir"] = 94.74
 
     def test_the_same_places_turned_round(self):
-        for (x, y), want in {(34.4, -15.8): (12.7, 17.2), (23.2, -5.7): (23.9, 7.1), (23.3, -12.6): (23.8, 14.0)}.items():
+        for (x, y), want in {(34.44, -15.91): (12.5, 17.05), (23.05, -5.64): (23.9, 6.8), (23.3, -12.8): (23.65, 13.95)}.items():
             at = learned._turned((x, y), -94.74)
             self.assertEqual(learned.farm_at(at), 2)
             learned.use_farm(2)

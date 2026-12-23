@@ -49,7 +49,7 @@ MAIN_RECHECK = 2 * 3600 # s: once the main safe was full, go straight to the oth
 STORAGE_DOWN = (220, 180)  # tilts (one after the other) that bring a nightstand's prompt into view
 GROW_ROOM_DOWN = (*STORAGE_DOWN, 160)  # in the grow room one more, for a small nightstand
 STORAGE_MIN_FREE = 3    # the house trip only with the bag full: fewer free slots than this (player's rule)
-FARM_TRIP = 20          # s before a table in the other farm is ready: set off (from one farm to the other)
+FARM_TRIP = 35          # s before a table in the other farm is ready: set off (31 to 41 s on the first night)
 FARM_STAY = 100         # s: a table in this farm that's ready within this time comes first
 FARM_RETRY = 20 * 60    # s: the other farm couldn't be reached: try again after this
 LOOKAHEAD = 3.0         # px: follow_path aims at the path this far ahead instead of stopping at each point
@@ -1549,6 +1549,10 @@ class Bot:
         ready sooner than expected is seen (2026-12-20: five of them were, behind the bot's back)."""
         import math
         d = learned.base_dir()
+        if exact:
+            _, seen = await self.see("_nav")
+            if (seen["table_menu"] or seen["harvest_menu"]) and self.menu_table() == i:
+                return  # it's up already
         _, _, h, p = await self.locate()
         if p is None:
             return
@@ -2998,8 +3002,9 @@ async def main(a):
                         await bot.wait_at(nxt, exact=sched.tables[nxt].read == 1)
                         wait = sched.seconds_until_next(time.time())
                         ready = f"ready in {wait / 60:.1f} min"
+                        away -= time.time() - now  # (getting to that table took a while)
                         if wait - away > FARM_STAY:  # the other farm comes first
-                            wait = max(4.0, away - FARM_TRIP / 2)
+                            wait = max(1.0, away - FARM_TRIP + 1)
                             ready += f"; farm {3 - learned.farm()} in {max(0, away) / 60:.1f} min"
                         if wait > 3:
                             print(f"  nothing ready: waiting {min(a.idle_wait, wait) / 60:.1f} min next to table {nxt} ({ready})")

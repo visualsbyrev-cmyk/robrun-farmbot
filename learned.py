@@ -103,7 +103,7 @@ SPOTS = [(16.2, 18.6), (17.5, 15.5), (19.7, 15.4), (18.6, 18.4), (17.5, 12.5), (
 # A player can have two grow farms. The second is the same room turned half round, on the other side of the gate: a spot q
 # of the first one is at TURN - q there (from where both stand on the minimap, 2026-12-23). So everything known about the
 # room holds for both. use_farm() says which one is meant by "the building's coordinates" from then on.
-TURN = (47.1, 1.45)
+TURN = (46.95, 1.15)
 _farm = 1
 
 

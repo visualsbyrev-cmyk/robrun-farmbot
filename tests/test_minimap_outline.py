@@ -13,7 +13,7 @@ import learned  # noqa: E402
 import minimap  # noqa: E402
 
 GROUND = (87, 138, 174)
-W, H = learned.OUTLINE
+W, H = minimap.LINES
 
 
 def corners(cx, cy, deg, w=W, h=H):
@@ -31,7 +31,11 @@ def picture(heading, others=(), color=(222, 228, 232), at=learned.ROOM, base=0.0
 
     def screen(q):  # building coordinates (right, up) -> minimap px, player in the middle
         x, y = q[0] - at[0], q[1] - at[1]
-        return (minimap.PLAYER[0] + x * math.cos(a) + y * math.sin(a), minimap.PLAYER[1] + x * math.sin(a) - y * math.cos(a))
+        return (minimap.PLAYER[0] + (x * math.cos(a) + y * math.sin(a)) / minimap.STRETCH,  # drawn as the game does
+                minimap.PLAYER[1] + (x * math.sin(a) - y * math.cos(a)) * minimap.STRETCH)
+
+    def px(q):  # minimap px -> the big picture's (cv2 counts from the middle of a pixel)
+        return tuple(round(k * big + (big - 1) / 2) for k in q)
 
     def draw(poly, gaps=False):
         p = [np.array(screen(q)) for q in poly]
@@ -39,7 +43,7 @@ def picture(heading, others=(), color=(222, 228, 232), at=learned.ROOM, base=0.0
             u, v = p[i], p[(i + 1) % 4]
             parts = ((0, .42), (.62, 1)) if gaps and i == 1 else ((0, 1),)  # the front has a gateway
             for s, e in parts:
-                cv2.line(mm, tuple(int(k) for k in (u + (v - u) * s) * big), tuple(int(k) for k in (u + (v - u) * e) * big), color, 2 * big, cv2.LINE_AA)
+                cv2.line(mm, px(u + (v - u) * s), px(u + (v - u) * e), color, 2 * big, cv2.LINE_AA)
     draw(corners(0, 0, 0), gaps=True)
     for x, y, t in others:
         draw(corners(x, y, t))
@@ -69,6 +73,14 @@ class TestOutline(unittest.TestCase):
     def test_alone_whichever_way_we_look(self):
         for h in range(0, 360, 10):
             self.right(*picture(h), f"heading {h}")
+
+    def test_the_same_place_whichever_way_we_look(self):
+        """In the second grow farm, 35 px from the middle, turning on the spot moved the reading by up to 1.3 px."""
+        with mock.patch.object(learned, "angle_sum", lambda: 0.0):
+            for at in (learned.ROOM, (learned.TURN[0] - learned.ROOM[0], learned.TURN[1] - learned.ROOM[1]), (34.0, -16.0)):
+                for h in range(5, 360, 10):  # (at exactly 0, 90... a line's two pixels are three pale ones here: 0.8)
+                    p = minimap.position(picture(h, at=at)[0], h)
+                    self.assertLess(math.dist(p, at), 0.45, f"at {at} heading {h}: {p}")
 
     def test_a_neighbour_next_door(self):
         """A clanmate's base: the neighbour's corner 25 px behind ours came into view when the bot turned."""
