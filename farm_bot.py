@@ -237,7 +237,11 @@ def find_lamps(img: np.ndarray):
 
 
 COMPASS_N = cv2.imread(os.path.join(HERE, "templates", "compass_N.png"), cv2.IMREAD_GRAYSCALE)
-COMPASS_PX_PER_DEG = 2.67  # compass labels every 15 degrees, ~40 px apart
+# The compass has a label every 15 degrees, 39.1 px apart. Up to 1.9.3 this was 2.67: right looking north, 1.5 degrees off
+# looking 65 degrees to the side, so the direction the base faces came out 93.8 to 96.5 depending on where the bot last stood
+# still, and a door 25 px away moved by up to 0.9 px. With 2.606 compass and minimap agree within 0.1 (1,599 pictures of a
+# walk on 2026-12-23 and 598 of that night).
+COMPASS_PX_PER_DEG = 2.606
 
 
 def compass_heading(img: np.ndarray):

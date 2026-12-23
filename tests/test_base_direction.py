@@ -101,7 +101,7 @@ class TestDirection(Base):
 class TestSavedMap(Base):
     def test_a_good_map_stays(self):
         for d in (56, 236):
-            data = a_map(d)
+            data = {**a_map(d), "reader": learned.READER}
             self.load(data)
             self.assertEqual(learned.check_base(reads(d))[0], "ok")
             for k in data:
@@ -111,6 +111,19 @@ class TestSavedMap(Base):
             self.assertEqual(learned._D["reader"], learned.READER)
             self.assertEqual(learned.harvested(), 27)
             self.assertFalse(os.path.exists(learned.PATH + ".bak"))
+
+    def test_the_direction_is_read_again_after_the_compass_fix(self):
+        """Up to 1.9.3 the compass was read up to 1.5 degrees off to the side: a full step at the doors, 25 px away."""
+        data = {**a_map(56), "reader": 2, "angle_samples": [57.6] * 60}
+        self.load(data)
+        self.assertEqual(learned.check_base(reads(56))[0], "ok")
+        self.assertLess(learned._apart(learned.angle_sum(), 56, 180), 1)
+        self.assertEqual(learned._D["tables"], data["tables"])  # the rest of the map stays
+        for _ in range(3):
+            learned.add_angle_sample(20, 36, 77, 49)
+        n = len(learned._D["angle_samples"])
+        self.assertEqual(learned.check_base(reads(56))[0], "ok")
+        self.assertEqual(len(learned._D["angle_samples"]), n)  # only once
 
     def test_a_map_of_a_base_facing_another_way_goes(self):
         for old, new in ((56, 177), (56, 250), (170, 5), (3, 177)):

@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import farm_bot  # noqa: E402
 import learned  # noqa: E402
 import minimap  # noqa: E402
 
@@ -81,6 +82,17 @@ class TestOutline(unittest.TestCase):
                 for h in range(5, 360, 10):  # (at exactly 0, 90... a line's two pixels are three pale ones here: 0.8)
                     p = minimap.position(picture(h, at=at)[0], h)
                     self.assertLess(math.dist(p, at), 0.45, f"at {at} heading {h}: {p}")
+
+    def test_compass_scale(self):
+        """The N drawn where the game puts it: 39.1 px for every 15 degrees (the labels on its compass)."""
+        n = farm_bot.COMPASS_N
+        for deg in range(-90, 91, 15):
+            frame = np.full((804, 1430, 3), 60, np.uint8)
+            x = round(715 - deg * 39.1 / 15) - n.shape[1] // 2
+            if not 430 <= x <= 1000 - n.shape[1]:
+                continue
+            frame[30:30 + n.shape[0], x:x + n.shape[1]] = n[..., None]
+            self.assertAlmostEqual(farm_bot.compass_heading(frame), deg, delta=0.3)
 
     def test_a_neighbour_next_door(self):
         """A clanmate's base: the neighbour's corner 25 px behind ours came into view when the bot turned."""

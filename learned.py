@@ -201,14 +201,16 @@ def read_base(reads):
     return angle, ways[0][1]
 
 
-READER = 2  # version of the minimap reader (minimap.py) the saved spots were measured with
+# Version of the minimap reader (minimap.py) and compass the saved map was measured with. 3: the minimap's stretch taken out,
+# and the compass's exact scale.
+READER = 3
 
 
 def _spoiled(d):
     """Was this map measured with the old minimap reader, and wrongly? It took a neighbour's outline for part of
     ours and missed lines at 1920x1080: a clanmate had 90 of 146 table spots outside the grow room."""
     t = _D.get("tables", [])
-    if _D.get("reader", 1) >= READER or not t:
+    if _D.get("reader", 1) >= 2 or not t:
         return False
     b = [to_building(p, d) for p in t]
     mx, my = st.median(x for x, _ in b), st.median(y for _, y in b)
@@ -258,6 +260,9 @@ def check_base(reads):
             keep = [v for v in _D[key] if fits(v)]
             n += len(_D[key]) - len(keep)
             _D[key] = keep
+    if _D.get("reader", 1) < READER:  # which way the base faces was read up to 1.5 degrees off: from now on only new readings
+        _D.pop("angle_samples", None)
+        _D.pop("wh_samples", None)
     _D.pop("storage_route", None)  # up to 1.7.5 the player had to record the way to the house's safes
     if n:
         _backup(before)
