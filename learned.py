@@ -100,24 +100,57 @@ SPOTS = [(16.2, 18.6), (17.5, 15.5), (19.7, 15.4), (18.6, 18.4), (17.5, 12.5), (
          (21.0, 16.7), (15.0, 21.0)]
 
 
+# A player can have two grow farms. The second is the same room turned half round, on the other side of the gate: a spot q
+# of the first one is at TURN - q there (from where both stand on the minimap, 2026-12-23). So everything known about the
+# room holds for both. use_farm() says which one is meant by "the building's coordinates" from then on.
+TURN = (47.1, 1.45)
+_farm = 1
+
+
+def use_farm(n):
+    global _farm
+    _farm = 2 if n == 2 else 1
+
+
+def farm():
+    return _farm
+
+
+def here():
+    """What was learned in the farm we're in (its harvest spots, its storage, best and trouble spots)."""
+    return _D if _farm == 1 else _D.setdefault("farm2", {})
+
+
+def farm_at(p):
+    """In or near which farm is this map position: 1, 2, or None when we don't know which way the base faces."""
+    d = _D.get("base_dir")
+    if d is None or p is None:
+        return None
+    x, y = _turned(p, d)
+    return min((math.hypot(x - ROOM[0], y - ROOM[1]), 1), (math.hypot(TURN[0] - x - ROOM[0], TURN[1] - y - ROOM[1]), 2))[1]
+
+
 def _turned(p, deg):
     r = math.radians(deg)
     return p[0] * math.cos(r) - p[1] * math.sin(r), p[0] * math.sin(r) + p[1] * math.cos(r)
 
 
 def to_building(p, d):
-    """Map position (east, north) -> (right, up) in the building that faces `d`."""
-    return _turned(p, d)
+    """Map position (east, north) -> (right, up) in the building that faces `d` (see base_dir)."""
+    x, y = _turned(p, d)
+    return (x, y) if _farm == 1 else (x + TURN[0], y + TURN[1])
 
 
 def to_map(q, d):
     """(right, up) in the building -> map position (east, north)."""
-    return _turned(q, -d)
+    return _turned(q if _farm == 1 else (q[0] - TURN[0], q[1] - TURN[1]), -d)
 
 
 def base_dir():
-    """Which way this base faces, or None (not read yet, or a building of another size)."""
-    return _D.get("base_dir")
+    """Which way this base faces, or None (not read yet, or a building of another size). In the second farm: the other
+    way round, so positions and directions there read like in the first one."""
+    d = _D.get("base_dir")
+    return d if d is None or _farm == 1 else (d + 180) % 360
 
 
 def _grow_side(p, d):
@@ -159,8 +192,9 @@ def read_base(reads):
         return None  # another kind of building: that one is learned the old way
     ways = []
     for d in (angle, angle + 180):  # the outline looks the same both ways round: the grow room decides
-        ways.append((st.median(math.hypot(to_building(r[4], d)[0] - ROOM[0], to_building(r[4], d)[1] - ROOM[1])
-                               for r in good), d))
+        at = [_turned(r[4], d) for r in good]
+        ways.append((min(st.median(math.hypot(x - rx, y - ry) for x, y in at)
+                         for rx, ry in (ROOM, (TURN[0] - ROOM[0], TURN[1] - ROOM[1]))), d))
     ways.sort()
     if ways[0][0] > 14 or ways[1][0] - ways[0][0] < 15:
         return angle, None  # not in or near the grow room: can't tell
@@ -185,6 +219,7 @@ def check_base(reads):
     """Start of a run: which way does this base face, and does what we saved fit it? Throws out what doesn't
     (the old file stays as .bak). Returns (what happened, text): "new" = another base than last time, "cleaned" =
     same base but some of it was on the wrong side, "ok", or "unknown" (nothing changed)."""
+    use_farm(1)  # what's checked here are the first farm's spots
     got = read_base(reads)
     if got is None:
         return "unknown", "couldn't read which way the base faces"
@@ -199,6 +234,8 @@ def check_base(reads):
         # (named places in building coordinates; 2026-12-21: a new server turned the base 90 degrees and the house
         # list was lost, though the nightstands stood where they were)
         keep = {k: _D[k] for k in ("walk_samples", "house_slots", "best_spots") if _D.get(k)}
+        if _D.get("farm2", {}).get("best_spots"):
+            keep["farm2"] = {"best_spots": _D["farm2"]["best_spots"]}
         _D.clear()
         _D.update(keep)
         _remember(angle, d, reads)
@@ -276,7 +313,7 @@ def body(p, heading):
 def add_table(p):
     if p is None:
         return
-    t = _D.setdefault("tables", [])
+    t = here().setdefault("tables", [])
     t.append([round(p[0], 1), round(p[1], 1)])
     del t[:-200]
     _save()
@@ -284,12 +321,12 @@ def add_table(p):
 
 def harvested():
     """How many harvest spots the bot saved at this base itself."""
-    return len(_D.get("tables", []))
+    return len(here().get("tables", []))
 
 
 def _tables(own=False):
     """Where to stand for a harvest. own: only where this bot harvested at this base itself."""
-    t = _D.get("tables", [])
+    t = here().get("tables", [])
     d = base_dir()
     if own and d is not None:
         return [(x, y) for x, y in t if in_grow_room((x, y))]
@@ -332,16 +369,16 @@ def home():
 
 # ---------------------------------------------------------------- safe
 def nightstand():
-    return bool(_D.get("safe_samples") and _D.get("nightstand_pose") == _D["safe_samples"][0][:3])
+    return bool(here().get("safe_samples") and here().get("nightstand_pose") == here()["safe_samples"][0][:3])
 
 
 def teach_storage(p, heading, kind=None):
     """An explicit Teach replaces the old destination and its approach route."""
-    _D.pop("nightstand_pose", None)
+    here().pop("nightstand_pose", None)
     if kind and kind.endswith("nightstand"):
-        _D["nightstand_pose"] = [round(p[0], 1), round(p[1], 1), round(heading, 1)]
-    _D.pop("safe_samples", None)
-    _D.pop("safe_routes", None)
+        here()["nightstand_pose"] = [round(p[0], 1), round(p[1], 1), round(heading, 1)]
+    here().pop("safe_samples", None)
+    here().pop("safe_routes", None)
     add_safe(p, heading, [])
 
 
@@ -349,7 +386,7 @@ def add_safe(p, heading, trail):
     """The safe just opened at minimap spot p. trail: recent positions (oldest first)."""
     if p is None:
         return
-    s = _D.setdefault("safe_samples", [])
+    s = here().setdefault("safe_samples", [])
     s.append([round(p[0], 1), round(p[1], 1), round(heading or 0, 1)])
     del s[:-30]
     # route: the points we walked through ~3 and ~6 px before arriving
@@ -360,7 +397,7 @@ def add_safe(p, heading, trail):
                 route.append([round(q[0], 1), round(q[1], 1)])
                 break
     if route:
-        r = _D.setdefault("safe_routes", [])
+        r = here().setdefault("safe_routes", [])
         r.append(route)
         del r[:-10]
     _save()
@@ -368,7 +405,7 @@ def add_safe(p, heading, trail):
 
 def safe():
     """(east, north, facing) of the safe, or None until learned."""
-    s = _D.get("safe_samples", [])
+    s = here().get("safe_samples", [])
     if not s:
         return None
     x, y = st.median(v[0] for v in s), st.median(v[1] for v in s)
@@ -378,7 +415,7 @@ def safe():
 
 def safe_route():
     """Doorway points to walk through on the way to the safe (most recent successful route first)."""
-    r = _D.get("safe_routes", [])
+    r = here().get("safe_routes", [])
     return [tuple(p) for p in reversed(r[-1])] if r else []
 
 
@@ -399,7 +436,7 @@ def storage_route():
     "facing"}, "key"}, ...]. Door "a" = where to stand to open it on the way out, "b" = where to stand on the
     other side to close it again. Nobody has to show it any more: it's the same in every house."""
     d = base_dir()
-    if d is None:
+    if d is None or _farm != 1:  # the way to the house starts in the first farm
         return []
     out = []
     for s in basemap.HOUSE:
@@ -417,6 +454,16 @@ def storage_route():
 
 def _heading(h):
     return (h + 180) % 360 - 180
+
+
+def farm_door():
+    """The way out of the farm we're in, in map positions: ([points up the stairs], door). Door "a": inside, "b": outside.
+    The second farm's door is the first one's turned half round, like the rest of it."""
+    d = base_dir()
+    if d is None:
+        return None
+    up, door = [to_map(s["walk"], d) for s in basemap.HOUSE[:3]], basemap.HOUSE[3]["door"]
+    return up, {**{k: [*to_map(door[k][:2], d), _heading(door[k][2] + d)] for k in "ab"}, "at": list(to_map(door["at"], d))}
 
 
 SLOT_RECHECK = 24 * 3600  # s: a place where no safe stood is looked at again after a day (they can be bought)

@@ -75,6 +75,8 @@ class RoomTimes:
         self.probe = None     # the table that's checked early this session, until it has shown its grow time
         self.started = time.time()
         self.stood = None     # (table, position, facing, time) of the last harvest
+        self.skip = set()     # tables with nothing planted on them (the second farm, as filled in): never looked at
+        self.path = None      # where this timetable is saved
 
     # ------------------------------------------------------------ grow time
     def _own(self, t):
@@ -145,6 +147,8 @@ class RoomTimes:
     # ------------------------------------------------------------ planning
     def due_time(self, table_id):
         t = self.tables[table_id]
+        if table_id in self.skip:
+            return math.inf
         if t.seen:
             return t.seen
         if t.missing:
@@ -204,7 +208,7 @@ class RoomTimes:
         if self.stood and t - self.stood[3] < 60 and math.dist(p, self.stood[1]) < 0.6 \
                 and abs((facing - self.stood[2] + 180) % 360 - 180) < 8:
             return self.stood[0]  # still in the same place: a few more of its bushes got ripe just after
-        fits = basemap.looked_at(p, facing)
+        fits = [(m, i) for m, i in basemap.looked_at(p, facing) if i + 1 not in self.skip] or basemap.looked_at(p, facing)
         free = [(m, i + 1) for m, i in fits if self._again(i + 1, t)]
         if hint and any(i == hint and m < free[0][0] + 0.15 for m, i in free):
             return hint
@@ -284,7 +288,7 @@ class RoomTimes:
         for i, (tx, ty) in enumerate(basemap.TABLES):
             off = abs((math.degrees(math.atan2(tx - x, ty - y)) - facing + 180) % 360 - 180)
             last = self.tables[i + 1].last
-            if off < 50 and (self._again(i + 1, t) or not self.tables[i + 1].sure):
+            if off < 50 and i + 1 not in self.skip and (self._again(i + 1, t) or not self.tables[i + 1].sure):
                 soon = last is not None and self.due_time(i + 1) - t < 90
                 ahead.append((math.hypot(tx - x, ty - y) + off / 25 - (100 if soon else 0), i + 1))
         if ahead:

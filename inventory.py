@@ -93,7 +93,8 @@ def plants(img):
         if row[int(n) + 4:].sum() > 1.5:
             return None  # white further on: something else lies over it
         out.append(min(1.0, n / BAR_LEN))
-    return out if len(out) >= 2 else None
+    # a single plant only counts with the bag beside it, as on that screen (one green word somewhere isn't a table)
+    return out if len(out) >= 2 or out and bag_open(img) else None
 
 
 def menu_choice(img):

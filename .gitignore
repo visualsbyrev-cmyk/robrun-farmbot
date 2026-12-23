@@ -13,6 +13,11 @@ build/
 installer/Output/
 schedule.json
 farm_setup.json
+farm_setup2.json
+farm_setup2.json.tmp
+schedule2.json
+schedule2.json.tmp
+schedule2.json.bak
 farm_setup.json.tmp
 schedule.json.tmp
 tests/fixtures/frames/

@@ -33,7 +33,7 @@ MAX_TROUBLE = 40
 
 # ---------------------------------------------------------------- best spots
 def _place(key):
-    return learned._D.setdefault("best_spots", {}).setdefault(str(key), {"seen": [], "usual": [], "own": [], "at": None, "rest": 0})
+    return learned.here().setdefault("best_spots", {}).setdefault(str(key), {"seen": [], "usual": [], "own": [], "at": None, "rest": 0})
 
 
 def _mean(v):
@@ -62,7 +62,7 @@ def choose(key, here, usual):
     """The learned place to stand at table `key` (1-6) or "storage", or None: take the usual one."""
     if not ON:
         return None
-    p = learned._D.get("best_spots", {}).get(str(key))
+    p = learned.here().get("best_spots", {}).get(str(key))
     if not p or not p["at"] or not _fits(key, p["at"]):
         return None
     if basemap.way_length(here, p["at"]) > basemap.way_length(here, usual) + 1.5:
@@ -78,7 +78,7 @@ def result(key, own, secs, way, at=None, first=False):
     Returns a line for the log when something was learned."""
     if not ON:
         return None
-    if secs is None and str(key) not in learned._D.get("best_spots", {}):
+    if secs is None and str(key) not in learned.here().get("best_spots", {}):
         return None  # never seen anything there: there may be no table at all
     p = _place(key)
     v = p["own" if own else "usual"]
@@ -110,13 +110,13 @@ def result(key, own, secs, way, at=None, first=False):
 # ---------------------------------------------------------------- how far down the storage's prompt shows
 def tilt():
     """Counts to look down at the storage right away, or 0: what worked the last three times, if that was the same."""
-    v = learned._D.get("storage_tilt", [])[-3:]
+    v = learned.here().get("storage_tilt", [])[-3:]
     return v[0] if ON and len(v) == 3 and len(set(v)) == 1 else 0
 
 
 def tilt_worked(counts):
     if ON:
-        v = learned._D.setdefault("storage_tilt", [])
+        v = learned.here().setdefault("storage_tilt", [])
         v.append(int(counts))
         del v[:-3]
 
@@ -133,7 +133,7 @@ def stuck(at, facing, now):
         return None
     a = math.radians(facing)
     q = at[0] + 0.3 * math.sin(a), at[1] + 0.3 * math.cos(a)
-    all_ = learned._D.setdefault("trouble", [])
+    all_ = learned.here().setdefault("trouble", [])
     t = min(all_, key=lambda t: math.dist(t["at"], q), default=None)
     if t is None or math.dist(t["at"], q) > NEAR:
         t = {"at": [round(q[0], 2), round(q[1], 2)], "hits": 0, "passes": 0, "lost": [], "last": now, "sides": []}
@@ -168,7 +168,7 @@ def walked(way, hit, lost):
     if hit is not None:
         hit["lost"].append(round(min(60.0, max(0.0, lost)), 1))
         del hit["lost"][:-8]
-    for t in learned._D.get("trouble", []):
+    for t in learned.here().get("trouble", []):
         if t is not hit and any(basemap.beside(t["at"], a, b, 0.4) for a, b in zip(way, way[1:])):
             t["passes"] += 1
             if t["passes"] + t["hits"] > 24:
@@ -178,7 +178,7 @@ def walked(way, hit, lost):
 def costly(now):
     """[(place, px a detour round it may cost)] for the spots worth going round."""
     out = []
-    for t in learned._D.get("trouble", []) if ON else ():
+    for t in learned.here().get("trouble", []) if ON else ():
         n = _weight(t, now)
         if n >= 2 and t["lost"]:
             out.append((tuple(t["at"]), PACE * st.mean(t["lost"]) * n / (n + t["passes"])))

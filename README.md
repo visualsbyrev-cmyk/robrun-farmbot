@@ -54,6 +54,12 @@ and comes back to farm. **Try it** sends it on one trip with what's in your bag 
 **house**: with the trailer it finds no front door, comes back and says so. Off (the default), the bot stays in the
 grow room and stops when the storage and the bag are full.
 
+**Two grow farms?** If you own the second grow farm in your compound as well, turn on **Settings > Two grow farms** and say
+what's planted there on the **Farm** tab (**Farm 2**). It's the same room turned half round, so there's nothing to show the
+bot. It goes to whichever farm has something ready, about 30 seconds from one to the other, and closes both doors behind it.
+Each farm's weed goes into that farm's own storage, then into the other one's, and with **House safes** on into your house
+when both are full.
+
 ### Good to know
 
 - It plays with real keyboard and mouse input and briefly brings the game to the front when it moves,
@@ -220,8 +226,8 @@ and in each only the last ~30 minutes of everyday screenshots. Every harvest, ba
 | `ocr.ps1` | Reads the safe's $ value with Windows' built-in OCR |
 | `hands.py` | Steering while walking: mouse turns and letting go of W, sent while WindowPilot holds the key |
 | `spots.py` | Learns the best spots to stand at and the spots where the bot gets stuck, in the grow room |
-| `farmsetup.py` | The bushes and upgrades picked on the Farm tab, and the grow times they give (`farm_setup.json` = your data) |
-| `roomtimes.py` | The timetable of the six tables: harvests, grow time, what's due when (`schedule.json` = your data) |
+| `farmsetup.py` | The bushes and upgrades picked on the Farm tab, and the grow times they give (`farm_setup.json`, `farm_setup2.json` for the second farm = your data) |
+| `roomtimes.py` | The timetable of the six tables: harvests, grow time, what's due when (`schedule.json`, `schedule2.json` for the second farm = your data) |
 | `schedule.py` | The older timetable that learns spots; only used when the bot can't read which way the base faces |
 | `runfiles.py` | Keeps `runs\` small: the newest 3 runs, recent everyday screenshots, every event screenshot |
 | `capture.py` | Fast in-process screenshots of the game window |

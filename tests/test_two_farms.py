@@ -1,0 +1,223 @@
+"""Nights with two grow farms: the second is the same room turned half round, across the yard. The real farm loop runs in
+the pretend base of test_farm_night; walking over the middle of the yard turns the pretend world round as well."""
+import math
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import farm  # noqa: E402
+import farmsetup  # noqa: E402
+import hotkey  # noqa: E402
+import learned  # noqa: E402
+from tests import test_farm_night as fn  # noqa: E402
+from tests.test_house_trip import DOORS, SAFE_AT, mid  # noqa: E402
+
+MIN = 60.0
+DOOR = "grow room door"
+PER_FARM = ("pots", "tables", "storage", "free_storage", "open", "stored")
+
+
+class TwoFarms(fn.Night):
+    """`pos` and `d` are always those of the farm we're nearer to, so everything about the room holds in both."""
+
+    def __init__(self, facing, at, tables2=(2, 4, 6), room2=10_000, start=1, **kw):
+        self.no, self.other, self.crossed, self.jammed = 1, None, [], set()
+        super().__init__(facing, at, **kw)
+        first = {k: getattr(self, k) for k in PER_FARM}
+        soon = 0 if kw.get("ready_in") == 0 else self.grow(1, self.t)
+        self.other = {**first, "tables": tables2, "free_storage": room2, "open": {DOOR: False}, "stored": 0,
+                      "pots": {i: [self.t + self.rng.uniform(0, soon)] * 6 for i in tables2}}
+        self.base = facing
+        if start == 2:
+            self.swap()
+
+    def swap(self):
+        if any(self.open.values()):
+            self.left_open.append(self.no)
+        now = {k: getattr(self, k) for k in PER_FARM}
+        for k, v in self.other.items():
+            setattr(self, k, v)
+        self.other, self.no, self.d = now, 3 - self.no, (self.d + 180) % 360
+
+    def move(self, dist, way):
+        for _ in range(max(1, int(dist / 0.5))):
+            super().move(dist / max(1, int(dist / 0.5)), way)
+            if self.other and self.pos[1] < learned.TURN[1] / 2 and 15 < self.pos[0] < 32:
+                self.pos = learned.TURN[0] - self.pos[0], learned.TURN[1] - self.pos[1]
+                self.swap()
+                self.crossed.append(self.t)
+
+    def press(self):
+        if self.no in self.jammed and self.target() == DOOR:
+            return
+        super().press()
+
+    def on_map(self, p):
+        """A building position (of the farm we're nearer to) on the map."""
+        return learned._turned(p if self.no == 1 else (p[0] - learned.TURN[0], p[1] - learned.TURN[1]), -self.d)
+
+
+class TwoBot(fn.NightBot):
+    def reading(self):
+        w, a = self.w, math.radians(self.w.h - self.w.d)
+        p = (w.pos[0] - fn.basemap.BEHIND * math.sin(a) + w.rng.uniform(-.25, .25), w.pos[1] - fn.basemap.BEHIND * math.cos(a) + w.rng.uniform(-.25, .25))
+        return "img", {}, w.h + w.rng.uniform(-2, 2), w.on_map(p)
+
+
+class TestSecondFarmsMap(unittest.TestCase):
+    """Places on the recorded walk of 2026-12-23 (building coordinates of the base, where the player really stood)."""
+
+    def setUp(self):
+        back = dict(learned._D)
+        self.addCleanup(lambda: (learned.use_farm(1), learned._D.clear(), learned._D.update(back)))
+        learned._D.clear()
+        learned._D["base_dir"] = 94.74
+
+    def test_the_same_places_turned_round(self):
+        for (x, y), want in {(34.4, -15.8): (12.7, 17.2), (23.2, -5.7): (23.9, 7.1), (23.3, -12.6): (23.8, 14.0)}.items():
+            at = learned._turned((x, y), -94.74)
+            self.assertEqual(learned.farm_at(at), 2)
+            learned.use_farm(2)
+            q = learned.to_building(at, learned.base_dir())
+            self.assertLess(math.dist(q, want), 0.15)
+            self.assertLess(math.dist(learned.to_map(q, learned.base_dir()), at), 1e-6)
+            self.assertAlmostEqual(learned.in_building(at, 94.74 + 180)[1], 0, places=3)
+            learned.use_farm(1)
+        self.assertEqual(learned.farm_at(learned.to_map((17, 15.4), 94.74)), 1)
+
+    def test_which_way_the_base_faces_read_in_either_farm(self):
+        for d in (10.0, 95.0, 200.0, 300.0):
+            for q in ((17.0, 15.4), (learned.TURN[0] - 17.0, learned.TURN[1] - 15.4)):
+                p = learned._turned(q, -d)
+                got = learned.read_base([((d - h) % 180, *learned.OUTLINE, h, p) for h in (0, 20, 40)])
+                self.assertAlmostEqual(got[1] % 360, d, places=1, msg=f"{d} {q}")
+
+    def test_each_farm_keeps_what_it_learned(self):
+        learned.here()["tables"] = [[1, 1]]
+        learned.use_farm(2)
+        self.assertIsNone(learned.safe())
+        learned.here()["safe_samples"] = [[1.0, 2.0, 3.0]]
+        self.assertIsNotNone(learned.safe())
+        self.assertEqual(learned.storage_route(), [])
+        learned.use_farm(1)
+        self.assertIsNone(learned.safe())
+
+    def test_empty_tables_are_left_out(self):
+        setup = farmsetup.clean({"tables": {"2": {"pots": ["epic"]}, "4": {"pots": ["uncommon"] * 6}}})
+        self.assertEqual(farmsetup.unplanted(setup), {1, 3, 5, 6})
+        self.assertEqual(farmsetup.unplanted(farmsetup.clean({})), set())  # nothing filled in: look at all of them
+
+
+ONE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "one_plant.jpg")
+
+
+@unittest.skipUnless(os.path.exists(ONE), "local fixtures not present")
+class TestOnePlant(unittest.TestCase):
+    def test_its_bar_is_read(self):
+        import cv2
+        import inventory
+        self.assertEqual(len(inventory.plants(cv2.imread(ONE))), 1)
+        self.assertIsNone(inventory.plants(cv2.imread(ONE.replace("one_plant", "one_plant_closed"))))
+
+
+class TestTwoFarms(unittest.TestCase):
+    night_ = fn.TestNight.night
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(learned.use_farm, 1)
+        hotkey.door_open.clear()
+        for p in (mock.patch.object(farm, "SCHED_PATH2", os.path.join(self.tmp, "schedule2.json")),
+                  mock.patch.object(farmsetup, "PATH2", os.path.join(self.tmp, "farm_setup2.json")),
+                  mock.patch.object(fn, "NightBot", TwoBot)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def night(self, w, planted=(2, 4, 6), **kw):
+        farmsetup.save({"tables": {str(i): {"pots": ["uncommon"] * 6, "fan": True, "pump": True} for i in planted}}, farmsetup.PATH2)
+        if os.path.exists(farm.SCHED_PATH2):
+            os.remove(farm.SCHED_PATH2)  # the night before
+        real = w.harvests
+        w = self.night_(w, picks=("fan", "pump"), farms=2, keep={"base_dir": w.base}, **kw)
+        self.assertIs(w.harvests, real)
+        self.assertEqual(w.left_open, [], self.said[-3000:])
+        self.assertFalse(any(w.open.values()) or any(w.other["open"].values()), self.said[-3000:])
+        self.assertFalse(hotkey.door_open.is_set())
+        return w
+
+    def farm_rows(self, n):
+        """What the log says was harvested in farm n."""
+        return self.said.count(f"(farm {n}, table")
+
+    def test_a_night_in_both(self):
+        for seed, (d, ready) in enumerate(((95, 0), (200, None))):  # everything ripe at the start; at any time
+            w = self.night(TwoFarms(d, (17.6, 15.4), grow=44.5 * MIN, seed=seed, hours=5, ready_in=ready))
+            self.assertEqual(self.why, "morning", self.said[-3000:])
+            rounds = 5 * 60 / 44.5
+            self.assertGreater(self.farm_rows(1), 0.85 * 6 * (rounds - 1), self.said[-3000:])
+            self.assertGreater(self.farm_rows(2), 0.85 * 3 * (rounds - 1), self.said[-3000:])
+            self.assertLess(len(w.crossed), (2.3 if ready == 0 else 5) * rounds)
+            self.assertGreater(min(w.stored, w.other["stored"]), 0)  # each farm's weed into its own storage
+            print("night", seed, self.farm_rows(1), self.farm_rows(2), "crossed", len(w.crossed), "stored", w.no, w.stored, w.other["stored"],
+                  "late %.0f s" % (sum(w.waits[9:]) / len(w.waits[9:])), file=sys.stderr)
+
+    def test_starting_in_the_second(self):
+        w = self.night(TwoFarms(95, (17.6, 15.4), grow=44.5 * MIN, seed=5, hours=2, start=2))
+        self.assertEqual(self.why, "morning", self.said[-3000:])
+        self.assertIn("farm 2: starting there", self.said)
+        self.assertGreater(self.farm_rows(1), 6)
+        self.assertGreater(self.farm_rows(2), 3)
+
+    def test_starting_in_the_yard(self):
+        w = self.night(TwoFarms(95, (23.4, 4.5), grow=44.5 * MIN, seed=6, hours=2))
+        self.assertEqual(self.why, "morning", self.said[-3000:])
+        self.assertIn("out in the yard", self.said)
+        self.assertGreater(self.farm_rows(1), 6)
+        self.assertGreater(self.farm_rows(2), 3)
+
+    def test_the_other_door_does_not_open(self):
+        """Then back into the farm we came from, and on with that one."""
+        w = TwoFarms(95, (17.6, 15.4), grow=44.5 * MIN, seed=7, hours=3)
+        w.jammed = {2}
+        self.night(w)
+        self.assertEqual(self.why, "morning", self.said[-3000:])
+        self.assertEqual(self.farm_rows(2), 0)
+        self.assertGreater(self.farm_rows(1), 12, self.said[-3000:])
+        self.assertIn("trying again in", self.said)
+
+    def test_the_own_door_does_not_open(self):
+        w = TwoFarms(95, (17.6, 15.4), grow=44.5 * MIN, seed=8, hours=3)
+        w.jammed = {1}
+        self.night(w)
+        self.assertEqual(self.why, "morning", self.said[-3000:])
+        self.assertGreater(self.farm_rows(1), 12, self.said[-3000:])
+        self.assertEqual(w.crossed, [])
+
+    def test_one_storage_full(self):
+        """The bag goes to the other farm's storage; when that's full as well, the bot stops."""
+        w = self.night(TwoFarms(95, (17.6, 15.4), grow=44.5 * MIN, seed=9, hours=9, room_for=10, room2=60))
+        self.assertIn("storage and your bag are full", self.why)
+        self.assertEqual(sorted((w.free_storage, w.other["free_storage"])), [0, 0], self.said[-3000:])
+
+    def test_both_full_then_the_house(self):
+        """Own storage, the other farm's, then the house, and there only with a full bag."""
+        for seed, start in ((11, 1), (12, 2)):
+            house = tuple(k for k in SAFE_AT if k.startswith("garage"))
+            w = TwoFarms(95, (17.6, 15.4), grow=44.5 * MIN, seed=seed, hours=9, room_for=20, room2=10, start=start, house=house, ready_in=0)
+            self.night(w, grow_room_only=False)
+            self.assertEqual(self.why, "morning", self.said[-3000:])
+            to_house = [x for x in w.trips if x[1] == "open front door"]
+            self.assertGreater(len(to_house), 0)
+            self.assertLess(min(v for v in w.safes.values()), 40)
+            for t, _, bagged, _ in to_house[::2]:  # (on the way out, not back)
+                self.assertGreater(bagged, 39)
+            self.assertEqual((w.free_storage, w.other["free_storage"]), (0, 0))
+            print("house trips", len(to_house) / 2, "in the house", {k: v for k, v in w.safes.items() if v < 40}, file=sys.stderr)
+
+
+del mid, DOORS
+if __name__ == "__main__":
+    unittest.main()

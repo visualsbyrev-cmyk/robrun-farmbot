@@ -12,6 +12,7 @@ import os
 import roomtimes
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "farm_setup.json")
+PATH2 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "farm_setup2.json")  # the second grow farm, same tables
 KINDS = ("uncommon", "epic", "legendary")
 UPGRADES = ("fan", "pump", "lamp")  # in the order of roomtimes.OFF
 TABLES, POTS = 6, 6
@@ -58,6 +59,12 @@ def grow_time(table):
 def times(setup=None):
     """{table: seconds} for RoomTimes.plan()."""
     return {int(i): grow_time(t) for i, t in (setup or load())["tables"].items()}
+
+
+def unplanted(setup):
+    """The tables with no bush on them, when others have some. The bot doesn't go and look at those."""
+    empty = {int(i) for i, t in setup["tables"].items() if not any(t["pots"])}
+    return empty if len(empty) < TABLES else set()
 
 
 def upgrades_for(seconds):

@@ -329,7 +329,7 @@ ol.steps b{font-weight:700}
 
     <div class="col">
       <div class="plate liveP" id="mid">
-        <div class="lrow"><span class="sect">Grow room</span><span class="seg" id="views"><button type="button" data-view="tables" aria-pressed="true">Tables</button><button type="button" data-view="live" aria-pressed="false">Live view</button></span></div>
+        <div class="lrow"><span class="sect" id="roomT">Grow room</span><span class="seg" id="farms" hidden><button type="button" data-no="1" aria-pressed="true">Farm 1</button><button type="button" data-no="2" aria-pressed="false">Farm 2</button></span><span class="seg" id="views"><button type="button" data-view="tables" aria-pressed="true">Tables</button><button type="button" data-view="live" aria-pressed="false">Live view</button></span></div>
         <div class="rtot" id="rTot"></div>
         <p class="hint" id="rHint" hidden><b>Click a table to say what's on it</b>: your bushes and upgrades. The bot then knows your grow time from the start.</p>
         <div class="room" id="room"></div>
@@ -472,6 +472,7 @@ const NUMS = [
 const BOOLS = [
   { k: "fast_harvest", l: "Fast harvest", h: "Move on the moment a harvest finishes" },
   { k: "house_safes", l: "House safes", h: "Take the weed to your house's safes or nightstands when the grow room storage and the bag are full. Off: the bot stops then." },
+  { k: "two_farms", l: "Two grow farms", h: "You own the second grow farm in your compound too: the bot farms both and closes every door behind it. Say what's planted there on the Farm page." },
   { k: "idle_bank", l: "Deposit while waiting", h: "Empty the bag into the safe in downtime" },
   { k: "visit_tables", l: "Visit every table", h: "Walk round when no ready plant is in view" },
   { k: "overlay", l: "In-game overlay", h: "A small strip over the game showing what the bot is doing. Clicks go through it." },
@@ -610,7 +611,7 @@ function render(s) {
   $("vD").textContent = s.deposits; pop("d", "tD", s.deposits);
   $("vB").innerHTML = s.bag_free == null ? "–" : `${s.bag_free}<small> / ${s.bag_size}</small>`;
   $("vT").textContent = fmtTime(s.uptime);
-  last.harvests_n = s.harvests; takeRoom(s.farm);
+  last.harvests_n = s.harvests; last.rooms = { farm: s.farm, farm2: s.farm2 }; takeRooms(s);
 
   $("bStart").disabled = running; $("bDeposit").disabled = running;
   $("bPause").disabled = !running || st === "starting"; $("bStop").disabled = !running;
@@ -661,12 +662,16 @@ const KINDS = { uncommon: ["Uncommon", 4000], epic: ["Epic", 6000], legendary: [
 const UPS = { fan: ["Fan", 12], pump: ["Water Pump", 14], lamp: ["UV Lamp", 24] };  // % off the grow time
 const GROW_BASE = 60.2 * 60, BAGS = 3, IDS = ["1", "2", "3", "4", "5", "6"];  // 2 to 4 bags a bush
 const TANK_BAGS = 0.75;  // Reservoir: half the bushes give 1 or 2 more
-const R = { farm: null, sel: null, all: true, undo: [], sending: 0, at: 0, sig: "" };
+const R = { farm: null, no: 1, sel: null, all: true, undo: [], sending: 0, at: 0, sig: "" };
 const copy = o => JSON.parse(JSON.stringify(o));
 const full = t => t.pots.filter(Boolean).length;
 const said = t => full(t) > 0 || Object.keys(UPS).some(u => t[u]);
 const growS = t => GROW_BASE * (1 - Object.keys(UPS).reduce((a, u) => a + (t[u] ? UPS[u][1] : 0), 0) / 100);
-const tableWorth = t => t.pots.reduce((a, k) => a + (k ? KINDS[k][1] : 0), 0) * (BAGS + (R.farm.reservoir ? TANK_BAGS : 0));
+const tableWorth = (t, f = R.farm) => t.pots.reduce((a, k) => a + (k ? KINDS[k][1] : 0), 0) * (BAGS + (f.reservoir ? TANK_BAGS : 0));
+function harvestWorth() {  // of an average table that has bushes, in every farm
+  const all = [R.farm, last.rooms && (R.no === 2 ? last.rooms.farm : last.rooms.farm2)].filter(Boolean).flatMap(f => IDS.filter(i => full(f.tables[i])).map(i => tableWorth(f.tables[i], f)));
+  return all.length ? all.reduce((a, v) => a + v, 0) / all.length : HARVEST_VALUE;
+}
 const mins = s => s >= 90 ? `${Math.round(s / 60)} min` : `${Math.max(1, Math.round(s))} s`;
 const short = n => n >= 1e6 ? `$${(n / 1e6).toFixed(2).replace(/0$/, "")}M` : `$${Math.round(n / 1000)}k`;
 const pic = (n, c = "") => `<img src="/room/${n}.webp" alt="" class="${c}" draggable="false" onerror="again(this)">`;
@@ -710,7 +715,7 @@ function drawRoom() {
   $("rTot").innerHTML = cell("Bushes", `${plants}<small> / 36</small>`) + cell("Grow time", times.length ? `${lo === hi ? lo : lo + "–" + hi}<small> min</small>` : "–")
     + cell("One round", plants ? `~${short(round)}` : "–", "m") + cell("Per hour", plants ? `~${short(hour)}` : "–", "m");
   $("rTot").hidden = !any; $("rTot").style.display = any ? "" : "none"; $("rHint").hidden = any;
-  $("earned").textContent = money(last.harvests_n ? Math.round(last.harvests_n * (plants ? round / IDS.filter(i => full(T[i])).length : HARVEST_VALUE) / 1000) * 1000 : 0);
+  $("earned").textContent = money(last.harvests_n ? Math.round(last.harvests_n * harvestWorth() / 1000) * 1000 : 0);
 }
 function drawSetup() {
   $("setup").hidden = !R.sel; $("actP").hidden = !!R.sel;
@@ -755,11 +760,22 @@ function change(how) {
 async function sendRoom() {  // saved at once; a running bot goes by it from then on
   R.sending++; drawRoom(); drawSetup();
   let r = null;
-  try { r = await api("/api/farm", { tables: R.farm.tables, reservoir: R.farm.reservoir }); } catch { }
+  try { r = await api("/api/farm", { no: R.no, tables: R.farm.tables, reservoir: R.farm.reservoir }); } catch { }
   R.sending--;
   if (!r || !r.ok) toast(r ? r.msg : "Couldn't save your tables", true);
   else if (!R.sending) takeRoom(r.farm);
 }
+function takeRooms(s) {  // with two grow farms: the one that's picked
+  if (!s.farm2) R.no = 1;
+  $("farms").hidden = !s.farm2; $("roomT").hidden = !!s.farm2;
+  takeRoom(R.no === 2 ? s.farm2 : s.farm);
+}
+$("farms").querySelectorAll("button").forEach(b => b.onclick = () => {
+  if (R.sending || +b.dataset.no === R.no) return;
+  R.no = +b.dataset.no; R.sel = null; R.undo = [];
+  $("farms").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  takeRooms(last.rooms);
+});
 function takeRoom(f) { if (R.sending) return; R.farm = f; R.at = Date.now(); drawRoom(); drawSetup(); }
 $("suX").onclick = $("suDone").onclick = () => { R.sel = null; drawRoom(); drawSetup(); };
 $("suUndo").onclick = () => { const u = R.undo.pop(); if (u) { Object.assign(R.farm, u); sendRoom(); } };

@@ -9,6 +9,7 @@ Stop: F8 (anywhere, even in game); pause/resume: Pause/Break; Ctrl+C here, or Ct
 import argparse
 import asyncio
 import json
+import math
 import os
 import threading
 import time
@@ -33,6 +34,7 @@ from farm_bot import TOKEN, WP_URL, compass_heading, decode, detect, find_lamps,
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCHED_PATH = os.path.join(HERE, "schedule.json")  # harvest spots + grow times (user data, never shipped)
+SCHED_PATH2 = os.path.join(HERE, "schedule2.json")  # the same for the second grow farm
 BASE_W, BASE_H = 1430, 804  # detection frame size (16:9); see normalize()
 CENTER_X = 715          # crosshair x in the 1430x804 screenshot
 AIM_TOL = 45            # px: icon this close to center counts as "facing it"
@@ -47,6 +49,9 @@ MAIN_RECHECK = 2 * 3600 # s: once the main safe was full, go straight to the oth
 STORAGE_DOWN = (220, 180)  # tilts (one after the other) that bring a nightstand's prompt into view
 GROW_ROOM_DOWN = (*STORAGE_DOWN, 160)  # in the grow room one more, for a small nightstand
 STORAGE_MIN_FREE = 3    # the house trip only with the bag full: fewer free slots than this (player's rule)
+FARM_TRIP = 20          # s before a table in the other farm is ready: set off (from one farm to the other)
+FARM_STAY = 100         # s: a table in this farm that's ready within this time comes first
+FARM_RETRY = 20 * 60    # s: the other farm couldn't be reached: try again after this
 LOOKAHEAD = 3.0         # px: follow_path aims at the path this far ahead instead of stopping at each point
 COUNTS_PER_DEG = 19.4   # mouse counts per degree of camera turn (measured: 700 counts = 36 deg on the minimap/compass)
 FULL_TURN = int(360 * COUNTS_PER_DEG)
@@ -1365,8 +1370,9 @@ class Bot:
         what, text = learned.check_base(reads)
         if what == "new":
             try:
-                if os.path.exists(SCHED_PATH):  # the old tables' spots and times
-                    os.replace(SCHED_PATH, SCHED_PATH + ".bak")
+                for old in (SCHED_PATH, SCHED_PATH2):  # the old tables' spots and times
+                    if os.path.exists(old):
+                        os.replace(old, old + ".bak")
             except OSError:
                 pass
             print(f"  base: NEW BASE: {text}")
@@ -2057,11 +2063,14 @@ class Bot:
         # The main safe was full a moment ago: don't poke it again (a full safe makes the game swap one of
         # its items into the bag, which then has to be put back). Only ever called with a full bag here:
         # downtime trips stop once the main safe is full, so the house is only visited with a full bag.
-        if self.main_full_since and time.time() - self.main_full_since < MAIN_RECHECK and self.storage_route():
-            print("  bag full, main safe full: taking the bag to the other safes")
-            if await self.storage_trip():
+        if self.main_full_since and time.time() - self.main_full_since < MAIN_RECHECK:
+            if self.elsewhere():
                 return True
-            raise SystemExit(self.trip_failed())
+            if self.storage_route():
+                print("  bag full, main safe full: taking the bag to the other safes")
+                if await self.storage_trip():
+                    return True
+                raise SystemExit(self.trip_failed())
         print("  bag nearly full: going to the safe")
         if not await self.goto_safe():
             return False
@@ -2077,6 +2086,8 @@ class Bot:
         self.main_full_since = time.time() if self.safe_full else None
         if self.safe_full:
             print("  safe is full: no room for the rest of the weed")
+            if self.bag_after and self.bag_after["free"] < STORAGE_MIN_FREE and self.elsewhere():
+                return True
             if self.grow_room_only:
                 if self.bag_after and self.bag_after["free"] >= STORAGE_MIN_FREE:
                     print(f"  farming on until the bag is full too ({self.bag_after['free']} slots free)")
@@ -2101,6 +2112,112 @@ class Bot:
             await self.tilt(SAFE_TILT)
         return True
 
+
+    # ------------------------------------------------------------------ the second grow farm
+    # The same room turned half round, on the other side of the gate (learned.TURN): through this farm's door, across the
+    # yard, through the other one's. The rule for doors holds here as well: each is closed behind us and seen shut.
+    farms = 1
+    leave_now = False      # the bag and this farm's storage are full: take the bag to the other farm's
+    farm_state = {}        # what we know about the storage of the farm we're not in
+
+    def elsewhere(self) -> bool:
+        """This farm's storage and the bag are full. True: the bag goes to the other farm, because there's room in its
+        storage, or because the way to the house starts there. (Own storage, the other farm's, then the house.)"""
+        if self.farms != 2:
+            return False
+        if not self.farm_state.get(3 - learned.farm(), {}).get("safe_full"):
+            print("  this farm's storage and the bag are full: taking the bag to the other farm's storage")
+        elif learned.farm() == 2 and not self.grow_room_only:
+            print("  both farms' storages and the bag are full: taking the bag to the house, by way of farm 1")
+        else:
+            return False
+        self.leave_now = True
+        return True
+
+    def _switch(self, to):
+        """From here on we're in farm `to` (or on its side of the yard)."""
+        keep = ("safe_full", "main_full_since", "storage_full")
+        self.farm_state = {**self.farm_state, learned.farm(): {k: getattr(self, k) for k in keep}}
+        learned.use_farm(to)
+        for k, v in self.farm_state.get(to, {"safe_full": False, "main_full_since": None, "storage_full": set()}).items():
+            setattr(self, k, v)
+        self.trail.clear()  # positions in the other farm say nothing about the way to this one's storage
+
+    async def _down(self, up):
+        """Inside a farm's door: down the stairs into the room."""
+        await self.follow_path(up[::-1])
+
+    async def change_farm(self) -> bool:
+        """Go to the other grow farm. True: we're in it. False: it couldn't be reached, and we're back where we were."""
+        me = learned.farm()
+        way = learned.farm_door()
+        if way is None:
+            return False
+        up, door = way
+        t0 = time.time()
+        print(f"  farm {3 - me}: going there")
+        _, _, _, p = await self.locate()
+        self.trip_ref = p if p is not None else learned.home()
+        await self.level_camera()
+        try:
+            for q in up:
+                await self.walk_in_room(q, tol=1.0, max_steps=20)
+            self.outside = True
+            try:
+                await self.cross_door(door, forward=True)
+            except DoorError as e:
+                print(f"  farm {3 - me}: {e}: staying in farm {me}")
+                await self._down(up)
+                return False
+            self._switch(3 - me)
+            up2, door2 = learned.farm_door()
+            for last in (False, True):
+                try:
+                    await self.cross_door(door2, forward=False)
+                    await self._down(up2)
+                    print(f"  farm {3 - me}: there, every door is shut ({time.time() - t0:.0f} s)")
+                    return True
+                except DoorError as e:
+                    print(f"  farm {3 - me}: {e}" + ("" if last else ": once more"))
+            print(f"  farm {3 - me}: can't get in, going back to farm {me}")
+            self._switch(me)
+            for last in (False, False, True):
+                try:
+                    await self.cross_door(door, forward=False)
+                    await self._down(up)
+                    return False
+                except DoorError as e:
+                    if last:
+                        raise SystemExit(f"The bot couldn't get back into the farm ({e}). Every door it opened is shut. "
+                                         "Walk your character into the grow room, then press Start farming again.")
+        finally:
+            self.trip_ref, self.outside = None, False
+            if not hotkey.stopping.is_set():
+                await self.level_camera()
+
+    async def find_farm(self):
+        """At Start: which farm are we in? Out in the yard (a stopped trip): in through the nearer door."""
+        _, _, h, p = await self.locate()
+        n = learned.farm_at(p)
+        if n is None:
+            return
+        learned.use_farm(n)
+        x, y = learned.to_building(learned.body(p, h), learned.base_dir())
+        print(f"  farm {n}: starting there")
+        if n == 1 and x < 9 and self.storage_route():  # over at the house
+            await self.go_home()
+        elif y < 7.8 and 10 < x < 37:
+            print("  out in the yard: going in through the door")
+            up, door = learned.farm_door()
+            self.trip_ref, self.outside = p, True
+            try:
+                await self.cross_door(door, forward=False)
+                await self._down(up)
+            except DoorError as e:
+                raise SystemExit(f"The bot started out in the yard and couldn't get into the farm ({e}). Walk your character "
+                                 "into the grow room, then press Start farming again.")
+            finally:
+                self.trip_ref, self.outside = None, False
 
     # ------------------------------------------------------------------ storage safes behind doors
     # The player records the way once (tools/record_walk.py + tools/learn_walk.py). Hard rule from the
@@ -2536,6 +2653,7 @@ async def main(a):
                 await s.initialize()
                 bot = Bot(s, log_dir)
                 bot.grow_room_only = getattr(a, "grow_room_only", False)
+                bot.farms = getattr(a, "farms", 1)
                 bot.min_free = a.min_free
                 KEYMAP.update({"w": a.key_forward, "s": a.key_back, "a": a.key_left, "d": a.key_right,
                                "interact": a.key_interact, "inventory": a.key_inventory,
@@ -2598,10 +2716,17 @@ async def main(a):
                 await bot.calibrate_sensitivity()  # every player's mouse sensitivity is different
                 await bot.check_base()  # before anything uses the saved map
                 await bot.level_camera()  # a stopped run can leave the camera tilted
-                if bot.storage_route():  # started out on the storage route (a stopped trip): home first
+                if learned.base_dir() is None:
+                    bot.farms = 1  # the way to the other farm is only known from the base's direction
+                if bot.farms == 2:
+                    await bot.find_farm()
+                elif bot.storage_route():  # started out on the storage route (a stopped trip): home first
                     _, _, _, p0 = await bot.locate()
                     if p0 is not None and not bot.in_room(p0):
                         await bot.go_home()
+                if getattr(a, "farm_test", False):     # test: to the other farm and back
+                    print("farm test:", await bot.change_farm(), await bot.change_farm())
+                    return
                 if a.door_test:     # test: through the first door on the storage route and back
                     print("door test:", await bot.storage_trip(first_door_only=True))
                     return
@@ -2618,14 +2743,24 @@ async def main(a):
                 room = learned.base_dir() is not None  # we know the room: its six tables, no spots to learn
                 # flip_radius=0: here a misread heading also mirrors the position far away, so "same spot,
                 # opposite facing" is the table across the aisle, not a misread
+                scheds, picks = {}, {}  # one timetable per farm
                 if room:
-                    sched = roomtimes.RoomTimes.load(SCHED_PATH, learned.in_building)
-                    picks = farmsetup.Watch()  # the bushes and upgrades picked on the app's Farm page
-                    sched.plan(picks.changed())
-                    known = sum(1 for t in sched.tables.values() if t.harvests)
-                    print(f"  tables: 6 places, harvested at {known} of them before, grow time ~{sched.grow_time() / 60:.0f} min")
+                    for n in range(1, bot.farms + 1):
+                        path = SCHED_PATH if n == 1 else SCHED_PATH2
+                        s_ = scheds[n] = roomtimes.RoomTimes.load(path, learned.in_building if n == 1 else None)
+                        s_.path = path
+                        # the bushes and upgrades picked on the app's Farm page
+                        picks[n] = farmsetup.Watch(farmsetup.PATH if n == 1 else farmsetup.PATH2)
+                        s_.plan(picks[n].changed())
+                        if n == 2:
+                            s_.skip = farmsetup.unplanted(farmsetup.load(farmsetup.PATH2))
+                        known = sum(1 for t in s_.tables.values() if t.harvests)
+                        print(f"  {f'farm {n}, ' if bot.farms > 1 else ''}tables: {6 - len(s_.skip)} places, harvested at {known} of them before, "
+                              f"grow time ~{s_.grow_time() / 60:.0f} min")
+                    sched = scheds[learned.farm()]
                 else:
                     sched = schedule.Schedule.load(SCHED_PATH, prior_grow_s=35 * 60, retry_max_s=240, flip_radius=0.0)
+                    sched.path = SCHED_PATH
                     print(f"  schedule: {len(sched.tables)} known harvest spots, grow time ~{sched.grow_time() / 60:.0f} min")
                 harvests = 0
                 no_start = 0  # presses in a row that didn't start a harvest (wrong interact key?)
@@ -2633,16 +2768,28 @@ async def main(a):
                 carrying = True  # may have weed in the bag (unknown at start)
                 goto_fails = 0
                 no_storage = 0.0  # don't look for the storage in downtime before this time
+                no_farm = 0.0     # don't try to get to the other farm before this time
                 no_icons = 0.0    # don't react to ready icons while waiting before this time
                 last_tour = 0.0  # discovery rounds at most every --tour-every s
                 last_scan = 0.0  # last full look-around
                 target = None    # schedule spot we walked to (passed to register_harvest)
                 while harvests < a.max_harvests:
-                    changed = picks.changed() if room else None
-                    if changed is not None:
-                        sched.plan(changed)
-                        sched.save(SCHED_PATH)
-                        print(f"  the tables were changed in the app: next one due in ~{sched.seconds_until_next(time.time()) / 60:.0f} min")
+                    for n, s_ in scheds.items():
+                        changed = picks[n].changed()
+                        if changed is not None:
+                            s_.plan(changed)
+                            if n == 2:
+                                s_.skip = farmsetup.unplanted(farmsetup.load(farmsetup.PATH2))
+                            s_.save(s_.path)
+                            print(f"  the tables were changed in the app: next one due in ~{s_.seconds_until_next(time.time()) / 60:.0f} min")
+                    if bot.leave_now:  # the bag and this farm's storage are full
+                        bot.leave_now = False
+                        if not await bot.change_farm():
+                            raise SystemExit("This farm's storage and your bag are full, and the bot couldn't get to your other "
+                                             "farm, so it stopped. Empty them and press Start again.")
+                        sched, target = scheds[learned.farm()], None
+                        carrying, last_free, since_check = not await bot.bank(), None, 0
+                        continue
                     _, d = await bot.see("_check")
                     now = time.time()
                     print(f"[{time.strftime('%H:%M:%S')}] {fmt(d)}")
@@ -2678,9 +2825,9 @@ async def main(a):
                             tid = sched.register_harvest(pos, hd, now, table_id=target) if pos is not None else None
                         target = None
                         last_scan = 0.0  # neighbouring tables are often ready too: always look around after
-                        sched.save(SCHED_PATH)
+                        sched.save(sched.path)
                         print(f"  >>> harvest {harvests}/{a.max_harvests}"
-                              + (f" ({'table' if room else 'spot'} {tid}; due again in ~{sched.grow_time(tid) / 60:.0f} min)" if tid else ""))
+                              + (f" ({f'farm {learned.farm()}, ' if bot.farms > 1 else ''}{'table' if room else 'spot'} {tid}; due again in ~{sched.grow_time(tid) / 60:.0f} min)" if tid else ""))
                         await bot.wait_harvest(a.harvest_wait, early_exit=a.fast_harvest, t0=t_press)
                         if room and sched.check_after(tid, time.time()):  # were all its bushes ripe? The others need their own time
                             parts = await bot.read_growth(tid)
@@ -2691,7 +2838,7 @@ async def main(a):
                                     target = tid
                                     continue
                             elif sched.after_harvest(tid, time.time(), parts):
-                                sched.save(SCHED_PATH)
+                                sched.save(sched.path)
                                 if sched.tables[tid].rest:
                                     print(f"  table {tid}: some bushes weren't ripe yet, {how_far(parts)}, "
                                           f"due again in ~{max(0, sched.due_time(tid) - time.time()) / 60:.0f} min")
@@ -2781,7 +2928,7 @@ async def main(a):
                                 what = (how_far(parts) if grown is not None else "still growing" if res == "not_ready" else "no table there" if sched.tables[tid].missing
                                         else "couldn't see it")
                                 print(f"  table {tid}: {what}, next look in ~{max(0, sched.due_time(tid) - time.time()) / 60:.0f} min")
-                                sched.save(SCHED_PATH)
+                                sched.save(sched.path)
                                 if not bot.in_room(bot.last_pos):
                                     await bot.return_home()
                             continue
@@ -2811,6 +2958,18 @@ async def main(a):
                                 continue
                             elif bag:
                                 carrying = False
+                        # the other grow farm: over there when a table there is ready, unless one here is about to be
+                        away = scheds[3 - learned.farm()].seconds_until_next(now) if bot.farms == 2 and now >= no_farm else math.inf
+                        if away < FARM_TRIP and wait > FARM_STAY:
+                            target = None
+                            if await bot.change_farm():
+                                sched = scheds[learned.farm()]
+                                no_icons = no_storage = 0.0
+                            else:
+                                no_farm = time.time() + FARM_RETRY
+                                print(f"  couldn't get to the other farm: trying again in {FARM_RETRY // 60} min")
+                                await bot.return_home()
+                            continue
                         # time to spare: read off each table once how long it really takes
                         look = sched.unread(now)
                         if look and wait > 25:
@@ -2833,13 +2992,17 @@ async def main(a):
                                 print(f"  table {tid}: {how_far(parts)}, takes {sched.grow_time(tid) / 60:.1f} min, "
                                       f"ready in {max(0, sched.due_time(tid) - time.time()) / 60:.1f} min")
                                 tell_news(sched, tid)
-                                sched.save(SCHED_PATH)
+                                sched.save(sched.path)
                             continue
                         nxt = sched.next_table()
                         await bot.wait_at(nxt, exact=sched.tables[nxt].read == 1)
                         wait = sched.seconds_until_next(time.time())
+                        ready = f"ready in {wait / 60:.1f} min"
+                        if wait - away > FARM_STAY:  # the other farm comes first
+                            wait = max(4.0, away - FARM_TRIP / 2)
+                            ready += f"; farm {3 - learned.farm()} in {max(0, away) / 60:.1f} min"
                         if wait > 3:
-                            print(f"  nothing ready: waiting {min(a.idle_wait, wait) / 60:.1f} min next to table {nxt} (ready in {wait / 60:.1f} min)")
+                            print(f"  nothing ready: waiting {min(a.idle_wait, wait) / 60:.1f} min next to table {nxt} ({ready})")
                             now = time.time()
                             if await bot.watch(min(a.idle_wait, wait), sched, icons=now >= no_icons):
                                 if bot.saw_menu:
@@ -2885,7 +3048,7 @@ async def main(a):
                             else:
                                 what = "not ready yet" if res == "not_ready" else "couldn't check it"
                                 print(f"  spot {tid} {what}: retry in ~{max(0, sched.due_time(tid) - time.time()):.0f} s")
-                            sched.save(SCHED_PATH)
+                            sched.save(sched.path)
                         continue
                     target = None
                     wait = sched.seconds_until_next(now)  # None until something has been harvested
@@ -2960,6 +3123,8 @@ if __name__ == "__main__":
     ap.add_argument("--fast-harvest", action="store_true", help="move on as soon as the harvest is done (not yet verified)")
     ap.add_argument("--tour-every", type=float, default=300, help="seconds between table tours when idle")
     ap.add_argument("--grow-room-only", action="store_true", help="Stop when grow room storage fills, ignoring all house routes")
+    ap.add_argument("--farms", type=int, choices=(1, 2), default=1, help="2: farm the second grow farm in the compound as well")
+    ap.add_argument("--farm-test", action="store_true", help="test: go to the other grow farm and back")
     ap.add_argument("--no-idle-bank", action="store_true", help="don't deposit into the safe during downtime")
     ap.add_argument("--no-patrol", action="store_true", help="don't walk between tables when no ready icon is in range")
     ap.add_argument("--patrol", action="store_true", help="test: run one patrol (walks!) and stop")

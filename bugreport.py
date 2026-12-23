@@ -157,7 +157,7 @@ def make(here, facts, secrets=(), out_dir=None, now=None, limit=LIMIT):
         texts["earlier/" + os.path.basename(p)] = tail(p, TEXT_LIMIT // 2)
     texts["engine.log"] = tail(os.path.join(os.path.expanduser("~"), ".windowpilot", "engine.log"), 60_000)
     # the .bak files are the base from before the last "Forget my base"
-    for name in ("settings.json", "farm_setup.json", "learned.json", "schedule.json", "learned.json.bak", "schedule.json.bak"):
+    for name in ("settings.json", "farm_setup.json", "learned.json", "schedule.json", "farm_setup2.json", "schedule2.json", "learned.json.bak", "schedule.json.bak"):
         texts[name] = tail(os.path.join(here, name), 2_000_000)
     info = {"made": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)), "windows": "{}.{}.{}".format(*sys.getwindowsversion()[:3]),
             "python": sys.version.split()[0], **facts}

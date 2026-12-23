@@ -43,6 +43,7 @@ DEFAULTS = {
     "min_free": 3,            # go to the safe when fewer free bag slots than this
     "fast_harvest": True,     # move on as soon as a harvest finishes
     "house_safes": False,     # carry the weed to the house's safes when the grow room's storage and the bag are full
+    "two_farms": False,       # farm the second grow farm in the compound as well
     "idle_bank": True,        # deposit into the safe while waiting
     "visit_tables": True,     # walk round the tables when no ready icon is in view
     "overlay": True,          # small in-game strip showing what the bot is doing
@@ -129,6 +130,8 @@ def bot_args(s, extra=()):
         a.append("--fast-harvest")
     if not s["house_safes"]:
         a.append("--grow-room-only")
+    if s["two_farms"]:
+        a += ["--farms", "2"]
     if not s["idle_bank"]:
         a.append("--no-idle-bank")
     if not s["visit_tables"]:
@@ -235,12 +238,14 @@ OVERLAY_MOVE = {"on": False}  # the strip takes the mouse so it can be dragged (
 
 # ---------------------------------------------------------------- reading the log
 FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest first
+    (r"^\s*farm (\d): there, every door is shut", lambda m: f"Now in grow farm {m[1]}, every door is shut", "info"),
     (r">>> harvest (\d+)/(\d+)", lambda m: f"Harvested a table  ({m[1]} so far)", "good"),
     (r"deposited \((\d+) clicks\)", lambda m: "Deposited the weed into the safe", "good"),
     (r"weed stacks still in bag: ([1-9]\d*)", lambda m: f"{m[1]} stacks didn't fit in the safe", "warn"),
     (r"learned: (.+)", lambda m: "Learned: " + m[1], "good"),
     (r"table (\d) really takes (\d+) min, not the (\d+)", lambda m: f"Table {m[1]} grows in {m[2]} min, not {m[3]}: check its upgrades", "warn"),
-    (r"nothing ready: waiting .* \(ready in ([\d.]+) min\)", lambda m: f"Waiting, the next table is ready in {float(m[1]):.0f} min", "idle"),
+    (r"nothing ready: waiting .* \(ready in ([\d.]+) min(?:; farm \d in ([\d.]+) min)?\)",
+     lambda m: f"Waiting, the next table is ready in {min(float(v) for v in m.groups() if v):.0f} min", "idle"),
     (r"table (\d): (\d+)% grown\b.*ready in ([\d.]+) min", lambda m: f"Table {m[1]} is {m[2]}% grown, ready in {float(m[3]):.0f} min", "info"),
     (r"storage: found the (.+) by itself", lambda m: f"Found your {m[1]}", "good"),
     (r"nothing ready anywhere, waiting ([\d.]+)s", lambda m: f"Nothing ready, waiting {float(m[1]) / 60:.0f} min", "idle"),
@@ -357,7 +362,7 @@ def status():
         if running and BOT.started and time.time() - BOT.started > 900 else None,
         "safe_seen": taken_at(safe_frames[-1]) if safe_frames else None,
         "learned": lrn,
-        "settings": load_settings(), "defaults": DEFAULTS, "farm": farm_info(),
+        "settings": load_settings(), "defaults": DEFAULTS, "farm": farm_info(), "farm2": farm_info(2) if load_settings()["two_farms"] else None,
         "update": {k: UPDATE[k] for k in ("current", "latest", "available", "notes", "page", "state",
                                           "error", "installed")},
     }
@@ -392,14 +397,14 @@ def table_count():
         return None
 
 
-def farm_info():
-    """The Farm page's tables: what the player picked, and each one's timer. `fix`: the upgrades it most likely has,
-    for a table that turned out to grow slower or faster than picked."""
+def farm_info(n=1):
+    """The Farm page's tables (of grow farm 1 or 2): what the player picked, and each one's timer. `fix`: the upgrades it
+    most likely has, for a table that turned out to grow slower or faster than picked."""
     import farmsetup
-    setup, timers = farmsetup.load(), {}
+    setup, timers = farmsetup.load(farmsetup.PATH2 if n == 2 else None), {}
     try:
         import roomtimes
-        rt = roomtimes.saved_by_room(os.path.join(HERE, "schedule.json"))
+        rt = roomtimes.saved_by_room(os.path.join(HERE, "schedule2.json" if n == 2 else "schedule.json"))
         if rt:
             rt.plan(farmsetup.times(setup))
             timers = rt.timers(time.time())
@@ -424,6 +429,10 @@ def schedule_info():
             if not mine:
                 return None
             nxt = min(rt.due_time(i) for i in mine) - now
+            two = roomtimes.saved_by_room(os.path.join(HERE, "schedule2.json")) if load_settings()["two_farms"] else None
+            if two and any(t.harvests for t in two.tables.values()):
+                two.plan(farmsetup.times(farmsetup.load(farmsetup.PATH2)))
+                nxt = min(nxt, min(two.due_time(i) for i, t in two.tables.items() if t.harvests) - now)
             return {"grow_min": round(rt.grow_time() / 60), "next_s": int(max(0, nxt)),
                     "due_now": sum(1 for i in mine if rt.due_time(i) <= now)}
         sc = schedule.Schedule.load(os.path.join(HERE, "schedule.json"), prior_grow_s=35 * 60)  # as the bot
@@ -481,7 +490,7 @@ def bug_report(note="", who=""):
 def forget_base():
     """New wipe or moved base: forget everything that only fits the old one. The harvest timetable counts too:
     it holds the old tables' spots, and the bot would walk to them. The last copies stay as .bak files."""
-    for f in (LEARNED, os.path.join(HERE, "schedule.json")):
+    for f in (LEARNED, os.path.join(HERE, "schedule.json"), os.path.join(HERE, "schedule2.json")):
         if os.path.exists(f):
             shutil.copy(f, f + ".bak")
             os.remove(f)
@@ -866,11 +875,12 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True, "settings": saved})
         if p == "/api/farm":  # the bushes and upgrades on the Farm page; a running bot picks it up by itself
             import farmsetup
+            n = 2 if data.get("no") == 2 else 1
             try:
-                farmsetup.save(data)
+                farmsetup.save(data, farmsetup.PATH2 if n == 2 else None)
             except OSError as e:
                 return self.send(200, {"ok": False, "msg": f"Couldn't save your tables: {e}"})
-            return self.send(200, {"ok": True, "farm": farm_info()})
+            return self.send(200, {"ok": True, "farm": farm_info(n)})
         if p == "/api/reset_settings":  # timing/behaviour back to defaults; the keybinds stay the player's
             cur = load_settings()
             json.dump({**DEFAULTS, **{k: v for k, v in cur.items() if k.startswith("key")}},
