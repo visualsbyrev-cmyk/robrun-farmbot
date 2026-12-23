@@ -14,8 +14,9 @@ import math
 
 # ---------------------------------------------------------------- the grow room
 # The three table rows (left, bottom, right, top), and the wall beside the stairs up to the door. From 3,800 pictures of
-# two mornings (2026-12-19 and 20): where the player has stood, and where never.
-ROWS = [(15.4, 19.25, 19.8, 19.95), (15.4, 16.45, 19.8, 17.1), (15.4, 13.2, 19.8, 13.9)]
+# two mornings (2026-12-19 and 20): where the player has stood, and where never. The top row reaches 0.25 further up than
+# those said (2026-12-23, with the exact reading: stopped by the fan of table 2 at (20.2, 20.45), nobody ever below 20.4).
+ROWS = [(15.4, 19.25, 19.8, 20.2), (15.4, 16.45, 19.8, 17.1), (15.4, 13.2, 19.8, 13.9)]
 WALLS = [((22.2, 7.0), (22.2, 16.9))]
 BODY = 0.3                 # the player's own half width
 # What stands at both ends of a table row once there are upgrades: a fan, a switch box. It sticks out into the walkway

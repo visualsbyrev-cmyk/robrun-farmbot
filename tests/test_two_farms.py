@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import app  # noqa: E402
+import basemap  # noqa: E402
 import farm  # noqa: E402
 import farmsetup  # noqa: E402
 import hotkey  # noqa: E402
@@ -91,6 +92,13 @@ class TestSecondFarmsMap(unittest.TestCase):
             self.assertAlmostEqual(learned.in_building(at, 94.74 + 180)[1], 0, places=3)
             learned.use_farm(1)
         self.assertEqual(learned.farm_at(learned.to_map((17, 15.4), 94.74)), 1)
+
+    def test_round_the_fan_of_table_2(self):
+        """2026-12-23: on the way in from the stairs it stopped the bot at (20.18, 20.46), in both farms."""
+        for start in ((22.76, 19.78), (23.2, 16.6), (18.9, 18.3)):
+            way = [start] + basemap.room_path(start, basemap.stands(1)[0])
+            (x0, y0), (x1, y1) = way[-2:]  # round the fan, along the walkway above the table
+            self.assertGreater(y0 + (y1 - y0) * (20.18 - x0) / (x1 - x0), 20.75, way)
 
     def test_which_way_the_base_faces_read_in_either_farm(self):
         for d in (10.0, 95.0, 200.0, 300.0):
