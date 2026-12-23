@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 import cv2
+import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -60,6 +61,57 @@ class TestReadingAcrossAHarvest(unittest.TestCase):
         s.grown(4, now, 0.87)
         self.assertAlmostEqual(s.grow_time(4) / 60, 30, delta=1)
         self.assertAlmostEqual((s.due_time(4) - now) / 60, 4, delta=1)
+
+
+MENU = os.path.join(FIX, "startmenu", "01177_watch.jpg")
+
+
+class Screen:
+    """A bot that sees one picture all the time."""
+
+    def __init__(self, img):
+        self.img = img
+
+    def grab_detection_frame(self, size):
+        return self.img, 1.79
+
+    def client_size(self):
+        return 2560, 1440
+
+
+class TestStartMenu(unittest.TestCase):
+    """2026-12-23, 10:08: the game went back to its start menu; the bot walked, turned and pressed E there for two minutes."""
+
+    def bot(self, img):
+        import tempfile
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        bot = farm.Bot(None, d.name)
+        bot.cap = Screen(img)
+        return bot
+
+    @unittest.skipUnless(os.path.exists(MENU), "local fixtures not present")
+    def test_the_bot_stops(self):
+        self.assertTrue(inventory.start_menu(cv2.imread(MENU)))
+        with self.assertRaises(SystemExit) as e:
+            asyncio.run(self.bot(cv2.imread(MENU)).see("_nav"))
+        self.assertIn("start menu", str(e.exception))
+        for f in glob.glob(os.path.join(FIX, "*", "*.jpg")):
+            img = cv2.imread(f)
+            if f != MENU and img is not None and img.shape[:2] == (804, 1430):
+                self.assertFalse(inventory.start_menu(img), f)
+
+    def test_a_long_time_without_a_minimap(self):
+        bot = self.bot(np.full((804, 1430, 3), 90, np.uint8))
+        for _ in range(160):  # never had a position: a base the bot can't read, not the menu
+            asyncio.run(bot.see("_nav"))
+        bot.trail = [(17.0, 15.0)] * 25
+        bot.no_map = (0, farm.time.time())
+        for _ in range(160):  # many pictures, but not a long time
+            asyncio.run(bot.see("_nav"))
+        bot.no_map = (bot.no_map[0], farm.time.time() - 200)
+        with self.assertRaises(SystemExit):
+            asyncio.run(bot.see("_nav"))
 
 
 @unittest.skipUnless(os.path.exists(ERROR), "local fixtures not present")

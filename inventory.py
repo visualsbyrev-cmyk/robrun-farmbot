@@ -260,13 +260,21 @@ def stack_left(before, after) -> bool:
 ERROR_TITLE = cv2.imread(os.path.join(HERE, "templates", "error_title.png"), cv2.IMREAD_GRAYSCALE)
 
 
+def _light_band(img):
+    return all(s.mean() >= 215 and s.std() <= 12 for s in (img[300:460, 20:400:8], img[300:460, 1030:1410:8]))
+
+
+def start_menu(img) -> bool:
+    """Back at the game's start menu: the same band, with its "Early access" welcome, and everything above it dark (no
+    minimap). The game went there by itself on 2026-12-23 at 10:08, without an error screen."""
+    return _light_band(img) and not error_screen(img) and float(img[30:164, 32:189].mean()) < 60
+
+
 def error_screen(img) -> bool:
     """The game's own ERROR panel ("Server connection lost ... E-0201", with only Quit to desktop): a light band across
     the whole screen with that title. Nothing in the game works any more behind it."""
-    for x0, x1 in ((20, 400), (1030, 1410)):  # cheap look first: this runs on every screenshot
-        s = img[300:460, x0:x1:8]
-        if s.mean() < 215 or s.std() > 12:
-            return False
+    if not _light_band(img):  # cheap look first: this runs on every screenshot
+        return False
     g = cv2.cvtColor(img[305:385, 600:830], cv2.COLOR_BGR2GRAY)
     return cv2.minMaxLoc(cv2.matchTemplate(g, ERROR_TITLE, cv2.TM_CCOEFF_NORMED))[1] >= 0.8
 

@@ -137,6 +137,10 @@ class Bot:
             raise RuntimeError(f"{name}: {txt}")
         return r, txt
 
+    AT_MENU = ("The game isn't in your server any more (it went back to its start menu), so the bot stopped. Join your server "
+               "again, walk to your grow room, then press Start farming again.")
+    no_map = (0, 0.0)  # pictures in a row without a minimap reading, and when the last good one was
+
     async def see(self, tag="", plants=True, walking=False):
         """One screenshot: (picture, icons and menus in it). plants=False: don't look for those (takes longer than the
         rest of a look together). walking: W is down, so the picture is taken without holding anything else up."""
@@ -181,6 +185,8 @@ class Bot:
         if inventory.error_screen(img):
             raise SystemExit("The game lost its connection to the server and shows an error screen, so the bot stopped. "
                              "Restart ROB RUN, walk to your grow room, then press Start farming again.")
+        if inventory.start_menu(img):
+            raise SystemExit(self.AT_MENU)
         t0 = time.perf_counter()
         p = self.position_quick(img)
         self.pos_frame = self.n if p is not None else self.pos_frame  # which frame last_pos is from
@@ -188,6 +194,10 @@ class Bot:
             self.trail.append(p)
             del self.trail[:-40]
             self.last_pos = p
+        self.no_map = (0, time.time()) if p is not None else (self.no_map[0] + 1, self.no_map[1])
+        # no minimap for a long time, though it was there before: the menu without its welcome, or something over the game
+        if self.no_map[0] >= 150 and time.time() - self.no_map[1] > 180 and len(self.trail) >= 20:
+            raise SystemExit(self.AT_MENU)
         self._t("minimap", t0)
         return img, d
 
