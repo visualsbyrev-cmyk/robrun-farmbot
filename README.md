@@ -54,8 +54,8 @@ and comes back to farm. **Try it** sends it on one trip with what's in your bag 
 **house**: with the trailer it finds no front door, comes back and says so. Off (the default), the bot stays in the
 grow room and stops when the storage and the bag are full.
 
-**Two grow farms?** If you own the second grow farm in your compound as well, turn on **Settings > Two grow farms** and say
-what's planted there on the **Farm** tab (**Farm 2**). It's the same room turned half round, so there's nothing to show the
+**Two grow farms?** If you own the second grow farm in your compound as well, press **+ Farm 2** on the **Farm** tab and
+pick what's planted there. It's the same room turned half round, so there's nothing to show the
 bot. It goes to whichever farm has something ready, about 30 seconds from one to the other, and closes both doors behind it.
 Each farm's weed goes into that farm's own storage, then into the other one's, and with **House safes** on into your house
 when both are full.

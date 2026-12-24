@@ -84,6 +84,8 @@ kbd{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 
 /* ---------------- layout */
 main{flex:1;min-height:0;padding:12px}
 [hidden]{display:none!important}
+.lnk{min-height:0;padding:0;border:0;border-radius:0;background:none!important;color:var(--lime);font-size:inherit;text-decoration:underline}
+.seg .add{color:var(--lime)}
 .islive .rtot,.islive .room,.islive .hint{display:none!important}
 .dash{height:100%;display:grid;grid-template-columns:350px minmax(0,1fr) 310px;grid-template-rows:minmax(0,1fr);gap:12px}
 .col{display:flex;flex-direction:column;gap:12px;min-height:0}
@@ -147,7 +149,8 @@ ol.steps b{font-weight:700}
 
 /* grow room: the six tables, and the panel to say what's on them (pictures in ui/room, laid over each other) */
 .seg{display:inline-flex;gap:2px;padding:2px;border-radius:99px;background:rgba(0,0,0,.28);border:1px solid var(--line)}
-.seg button{min-height:24px;border:0;background:transparent;color:var(--mut);padding:0 11px;font-size:12px}
+.seg button{min-height:24px;border:0;background:transparent;color:var(--mut);padding:0 11px;font-size:12px;white-space:nowrap}
+@media(max-width:1100px){#farms button,#views button{padding:0 7px}}
 .seg button:hover:not(:disabled){background:rgba(255,255,255,.07);color:var(--ink)}
 .seg button[aria-pressed=true]{background:rgba(255,255,255,.14);color:var(--ink)}
 .rtot{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;gap:4px 14px;padding:2px 2px 4px}
@@ -320,7 +323,8 @@ ol.steps b{font-weight:700}
       <div class="plate wel" id="howto">
         <span class="sect">Before you start</span>
         <ol class="steps">
-          <li><span><b>Borderless Windowed</b>, 16:9 resolution.</span></li>
+          <li><span><b>Click your tables</b> and pick what's planted. Two farms? Press <b>+ Farm 2</b>.</span></li>
+          <li><span>In game: <b>Borderless Windowed</b>, 16:9.</span></li>
           <li><span><b>Stand in your grow room</b>, press Start.</span></li>
           <li><span><b>Hands off.</b> <kbd>F8</kbd> stops, <kbd>Pause</kbd> pauses, in game too.</span></li>
         </ol>
@@ -329,9 +333,10 @@ ol.steps b{font-weight:700}
 
     <div class="col">
       <div class="plate liveP" id="mid">
-        <div class="lrow"><span class="sect" id="roomT">Grow room</span><span class="seg" id="farms" hidden><button type="button" data-no="1" aria-pressed="true">Farm 1</button><button type="button" data-no="2" aria-pressed="false">Farm 2</button></span><span class="seg" id="views"><button type="button" data-view="tables" aria-pressed="true">Tables</button><button type="button" data-view="live" aria-pressed="false">Live view</button></span></div>
+        <div class="lrow"><span class="seg" id="farms"><button type="button" data-no="1" aria-pressed="true">Farm 1</button><button type="button" data-no="2" aria-pressed="false">+ Farm 2</button></span><span class="seg" id="views"><button type="button" data-view="tables" aria-pressed="true">Tables</button><button type="button" data-view="live" aria-pressed="false">Live view</button></span></div>
         <div class="rtot" id="rTot"></div>
         <p class="hint" id="rHint" hidden><b>Click a table to say what's on it</b>: your bushes and upgrades. The bot then knows your grow time from the start.</p>
+        <p class="hint" id="rHint2" hidden><b>Your second farm. Click a table to say what's on it</b>, and leave the ones without plants empty: the bot skips those. <button type="button" class="lnk" id="farmOff">I don't have a second farm</button></p>
         <div class="room" id="room"></div>
         <div class="view" id="liveV" hidden><span class="empty" id="viewEmpty">Shows up once the bot is running.</span><img id="frame" alt=""><span class="chip gr live" id="live">● Live</span></div>
       </div>
@@ -544,6 +549,8 @@ function buildSettings(s) {
     saved.overlay_pos = r.settings.overlay_pos; markDirty(); toast("Overlay moved");
   });
   document.querySelectorAll("[data-pane=settings] input").forEach(i => i.addEventListener("input", markDirty));
+  const two = document.querySelector('[data-pane=settings] input[data-k="two_farms"]');
+  if (two) two.addEventListener("change", () => twoFarms(two.checked));  // the same as + Farm 2 on the Farm page: no Save needed
   const ov = document.querySelector('[data-pane=settings] input[data-k="overlay"]');
   if (ov) ov.addEventListener("change", async () => {  // the strip on the game: on or off at once, no Save needed
     const r = await api("/api/settings", { overlay: ov.checked });
@@ -666,7 +673,7 @@ const KINDS = { uncommon: ["Uncommon", 4000], epic: ["Epic", 6000], legendary: [
 const UPS = { fan: ["Fan", 12], pump: ["Water Pump", 14], lamp: ["UV Lamp", 24] };  // % off the grow time
 const GROW_BASE = 60.2 * 60, BAGS = 3, IDS = ["1", "2", "3", "4", "5", "6"];  // 2 to 4 bags a bush
 const TANK_BAGS = 0.75;  // Reservoir: half the bushes give 1 or 2 more
-const R = { farm: null, no: 1, sel: null, all: true, undo: [], sending: 0, at: 0, sig: "" };
+const R = { farm: null, no: 1, sel: null, all: true, undo: [], sending: 0, at: 0, sig: "", gen: 0 };
 const copy = o => JSON.parse(JSON.stringify(o));
 const full = t => t.pots.filter(Boolean).length;
 const said = t => full(t) > 0 || Object.keys(UPS).some(u => t[u]);
@@ -706,7 +713,7 @@ function drawRoom() {
   $("room").querySelectorAll(".tbl").forEach(b => {
     const t = T[b.dataset.t], v = timer(b.dataset.t), w = b.querySelector(".when"), g = b.querySelector(".grow"), odd = v && v.real > 0;
     w.className = "when" + (v ? v.in <= 0 ? " rdy" : "" : " dimmed");
-    w.textContent = v ? v.in <= 0 ? "Ready" : mins(v.in) : said(t) ? `Grows in ${mins(growS(t))}` : "Set up";
+    w.textContent = v ? v.in <= 0 ? "Ready" : mins(v.in) : R.no === 2 && any && !full(t) ? "Empty" : said(t) ? `Grows in ${mins(growS(t))}` : "Set up";  // (the bot skips empty tables there)
     g.style.visibility = v ? "visible" : "hidden";
     if (v) { g.firstChild.style.width = `${Math.min(100, 100 - 100 * v.in / v.grow)}%`; g.firstChild.className = v.in <= 0 ? "full" : ""; }
     b.querySelector(".odd").hidden = !odd;
@@ -718,7 +725,7 @@ function drawRoom() {
   const cell = (c, v, k = "") => `<span class="${k}"><span class="cap">${c}</span><b>${v}</b></span>`;
   $("rTot").innerHTML = cell("Bushes", `${plants}<small> / 36</small>`) + cell("Grow time", times.length ? `${lo === hi ? lo : lo + "–" + hi}<small> min</small>` : "–")
     + cell("One round", plants ? `~${short(round)}` : "–", "m") + cell("Per hour", plants ? `~${short(hour)}` : "–", "m");
-  $("rTot").hidden = !any; $("rTot").style.display = any ? "" : "none"; $("rHint").hidden = any;
+  $("rTot").hidden = !any; $("rTot").style.display = any ? "" : "none"; $("rHint").hidden = any || R.no === 2; $("rHint2").hidden = any || R.no !== 2;
   $("earned").textContent = money(last.harvests_n ? Math.round(last.harvests_n * harvestWorth() / 1000) * 1000 : 0);
 }
 function drawSetup() {
@@ -742,7 +749,7 @@ function drawSetup() {
   $("suKinds").querySelectorAll(".kind").forEach(b => b.onclick = () => change(f => mine(f).forEach(x => x.pots = Array(6).fill(b.dataset.k))));
   const sw = (id, img, n, note, right, on) => `<button type="button" class="up" role="switch" data-u="${id}" aria-checked="${on}">${pic("i_" + img)}<span>${n}${note ? `<em>${note}</em>` : ""}</span><small>${right}</small><span class="sw"></span></button>`;
   $("suUps").innerHTML = Object.entries(UPS).map(([u, [n, off]]) => sw(u, u, n, "", `−${off}% time`, t[u])).join("")
-    + sw("tank", "tank", "Reservoir", "more bags, for the whole room", "", R.farm.reservoir);
+    + sw("tank", "tank", "Reservoir", "only if your settlement has one", "", R.farm.reservoir);
   $("suUps").querySelectorAll(".up").forEach(b => b.onclick = () => change(f => {
     const u = b.dataset.u, on = b.getAttribute("aria-checked") !== "true";
     if (u === "tank") f.reservoir = on; else mine(f).forEach(x => x[u] = on);
@@ -771,15 +778,28 @@ async function sendRoom() {  // saved at once; a running bot goes by it from the
 }
 function takeRooms(s) {  // with two grow farms: the one that's picked
   if (!s.farm2) R.no = 1;
-  $("farms").hidden = !s.farm2; $("roomT").hidden = !!s.farm2;
+  $("farms").querySelectorAll("button").forEach(x => {
+    const add = x.dataset.no === "2" && !s.farm2;  // always there, so nobody has to find it in the settings
+    x.setAttribute("aria-pressed", +x.dataset.no === R.no); x.textContent = (add ? "+ Farm " : "Farm ") + x.dataset.no; x.className = add ? "add" : "";
+  });
   takeRoom(R.no === 2 ? s.farm2 : s.farm);
 }
-$("farms").querySelectorAll("button").forEach(b => b.onclick = () => {
-  if (R.sending || +b.dataset.no === R.no) return;
-  R.no = +b.dataset.no; R.sel = null; R.undo = [];
-  $("farms").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
-  takeRooms(last.rooms);
+function showFarm(n) { R.no = n; R.sel = null; R.undo = []; takeRooms(last.rooms); }
+async function twoFarms(on) {  // saved at once
+  R.gen++;  // an answer that's on its way still has the old setting
+  await api("/api/settings", { two_farms: on });
+  const c = document.querySelector('[data-pane=settings] input[data-k="two_farms"]');
+  saved.two_farms = on; if (c) c.checked = on; markDirty();  // (other changes there stay as they are)
+  const s = await api("/api/status"); R.gen++; last.rooms = { farm: s.farm, farm2: s.farm2 }; showFarm(on ? 2 : 1);
+  toast(on ? "Farm 2 added" + (s.state === "stopped" ? "" : ": used from the next Start") : "Farm 2 removed");
+}
+$("farms").querySelectorAll("button").forEach(b => b.onclick = async () => {
+  const n = +b.dataset.no;
+  if (R.sending || n === R.no || !last.rooms) return;
+  if (n === 1 || last.rooms.farm2) return showFarm(n);
+  if (await ask("Do you have a second grow farm?", "It's the other grow room in the <b>same compound</b>, across the yard. The bot then farms both and closes every door behind it.", "Yes, add Farm 2", () => $("mYes").focus())) twoFarms(true);
 });
+$("farmOff").onclick = () => twoFarms(false);
 function takeRoom(f) { if (R.sending) return; R.farm = f; R.at = Date.now(); drawRoom(); drawSetup(); }
 $("suX").onclick = $("suDone").onclick = () => { R.sel = null; drawRoom(); drawSetup(); };
 $("suUndo").onclick = () => { const u = R.undo.pop(); if (u) { Object.assign(R.farm, u); sendRoom(); } };
@@ -791,7 +811,8 @@ $("views").querySelectorAll("button").forEach(b => b.onclick = () => {
 document.addEventListener("keydown", e => { if (e.key === "Escape" && R.sel && !document.querySelector(".back.show")) $("suDone").onclick(); });
 
 async function poll() {
-  try { const s = await api("/api/status"); last.state = s.state; render(s); }
+  const n = R.gen;
+  try { const s = await api("/api/status"); if (n === R.gen) { last.state = s.state; render(s); } }
   catch (e) { $("doing").textContent = "Lost contact with the app. Close it and open it again."; }
   setTimeout(poll, 1500);
 }
