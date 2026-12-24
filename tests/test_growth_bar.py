@@ -12,14 +12,15 @@ import inventory  # noqa: E402
 from roomtimes import AFTER, RoomTimes  # noqa: E402
 
 
-def screen(parts):
+def screen(parts, green=(60, 255, 190), bold=1):
     img = np.full((804, 1430, 3), 49, np.uint8)
     for (x, y), part in zip(inventory.BARS, parts):
         if part is None:
             continue
         img[y - 1:y + 3, x:x + 102] = 100
         img[y - 1:y + 3, x:x + round(part * 100)] = 234
-        cv2.putText(img, "TAKE", (x + 36, y + 24), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (60, 255, 190), 2)
+        for k in range(bold):  # (as heavy as the game's letters with bold=3)
+            cv2.putText(img, "TAKE", (x + 34 + k, y + 23 + k), cv2.FONT_HERSHEY_SIMPLEX, 0.42, green, 2)
     return img
 
 
@@ -40,6 +41,41 @@ class TestBar(unittest.TestCase):
 
     def test_no_such_screen(self):
         self.assertIsNone(inventory.growth(screen([None] * 6)))
+
+
+class TestPalerColors(unittest.TestCase):
+    def test_every_plant_is_seen(self):
+        for green in ((60, 255, 190), (77, 235, 196), (110, 225, 200), (130, 215, 200)):
+            self.assertEqual(len(inventory.plants(screen([0.2, 0.4, None, 1, 0.5, 0.9], green, bold=3))), 5, green)
+        self.assertIsNone(inventory.plants(screen([None] * 6)))
+
+
+class TestMenuFrame(unittest.TestCase):
+    """2026-12-24, a player's pictures: the menu's green frame a little paler, so the line it's on wasn't read and neither
+    was the growth of half his tables."""
+
+    def menu(self, line, green=(77, 235, 196), pale=1.0, behind=(90, 50, 70)):
+        rng = np.random.default_rng(3)
+        img = np.clip(np.full((804, 1430, 3), behind, np.int16) + rng.integers(-25, 25, (804, 1430, 1)), 0, 255).astype(np.uint8)
+        if line is not None:
+            white = np.array([235, 235, 235])
+            c = tuple(int(v) for v in white + (np.array(green) - white) * pale)
+            cv2.rectangle(img, (765, 483 + 28 * line), (900, 509 + 28 * line), c, 2)
+        for k, word in enumerate(("Harvest", "Open", "Modification")):
+            cv2.putText(img, word, (795, 501 + 28 * k), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (240, 240, 240), 1)
+        return img
+
+    def test_every_line_in_every_shade(self):
+        for line in (0, 1, 2, None):
+            for pale in (1.0, 0.85, 0.7, 0.5):
+                for behind in ((90, 50, 70), (20, 20, 20), (150, 150, 150), (40, 70, 65)):
+                    img = self.menu(line, pale=pale, behind=behind)
+                    self.assertEqual(inventory.menu_choice(img), line, (line, pale, behind))
+                    small = cv2.imdecode(cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])[1], 1)
+                    self.assertEqual(inventory.menu_choice(small), line, (line, pale, behind, "jpg"))
+
+    def test_a_yellowish_wall_is_no_frame(self):
+        self.assertIsNone(inventory.menu_choice(self.menu(None, behind=(60, 170, 170))))
 
 
 class TestTimetable(unittest.TestCase):

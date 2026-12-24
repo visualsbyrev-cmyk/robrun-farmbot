@@ -1278,6 +1278,8 @@ class Bot:
                 continue
             if stuck or len(hist) >= 4 and math.hypot(hist[-1][0] - hist[-4][0], hist[-1][1] - hist[-4][1]) < 0.6:
                 stuck = False
+                if await self.was_moved(p):
+                    return False
                 # go around: back off, sidestep clearly to one side, then push forward past the obstacle;
                 # same side twice (bigger each time) before trying the other side
                 k = "a" if (side // 2) % 2 == 0 else "d"
@@ -1548,6 +1550,9 @@ class Bot:
                 at = learned.in_building(self.last_pos, self.last_heading) if ok and self.pos_frame == self.n else None
                 self.learned_from(i, bool(own), time.time() - t0 if ok else None, far, at=at and basemap.body(*at), first=first)
         await self.stand_by(i, own or stand, here, exact=bool(own))
+        if self.moved:
+            self.at_table = False
+            return "unknown"
         grey = icon = False
         for step in range(3):
             _, _, h, p = await self.locate()
@@ -1830,6 +1835,8 @@ class Bot:
         import math
         for stand, at in learned.storage_spots():
             await self.walk_in_room(stand, tol=0.7, max_steps=20)
+            if self.moved:
+                return False
             for dy in (0, *GROW_ROOM_DOWN):
                 if dy:
                     self.nightstand_tilted = True
@@ -1877,6 +1884,8 @@ class Bot:
             t0, far = time.time(), basemap.way_length(here, own or front)
             stand = learned.to_map(own or front, d)
             await self.walk_in_room(stand, tol=0.9, max_steps=20)
+            if self.moved:
+                return False
             down, looked = 0, 0
             # a safe level, a nightstand sometimes only looking down a little. What worked last times comes first
             for dy in (*((spots.tilt(), None) if spots.tilt() else ()), 0, *GROW_ROOM_DOWN):
@@ -1913,6 +1922,8 @@ class Bot:
         until the storage prompt shows. Points measured from successful trips (minimap px)."""
         if await self.storage_in_front():
             return True
+        if self.moved:
+            return False
         sf = learned.safe()
         if sf is None and learned.storage_spots():
             print("  nav: looking for the safe or nightstand where every grow room has it")
@@ -1930,11 +1941,15 @@ class Bot:
         if learned.nightstand():
             if math.dist(p, safe_pos) > 2.6:
                 await self.walk_in_room(safe_pos, tol=2.6, max_steps=14, to_safe=True)
+            if self.moved:
+                return False
             return await self.align_nightstand(safe_pos, safe_facing)
         if math.hypot(p[0] - safe_pos[0], p[1] - safe_pos[1]) > 3:
             # straight there first (obstacles are handled on the way); the recorded route is only a
             # fallback: it's just where the last trip happened to walk, often a detour
             if not await self.walk_in_room(safe_pos, tol=1.0, max_steps=18, to_safe=True):
+                if self.moved:
+                    return False
                 print("  nav: no straight way to the safe, following the last route")
                 for door in learned.safe_route():
                     if await self.walk_to(door, to_safe=True):
@@ -1971,8 +1986,11 @@ class Bot:
     async def goto_safe(self, max_steps=120) -> bool:
         """Walk to the safe and open it. The farming camera looks down at the floor, which hides the safe
         and the blueprint poster on the walls, so tilt up while searching (restored afterwards)."""
+        self.moved = False
         if await self.goto_safe_map():
             return True  # safe screen is open
+        if self.moved:
+            return False
         if learned.safe() is not None and learned.storage_spots() and await self.find_storage():
             return True  # not at the remembered spot any more, or we stood badly: from its usual places
         if self.no_rush:
@@ -2278,6 +2296,24 @@ class Bot:
             self.trip_ref, self.outside = None, False
             if not hotkey.stopping.is_set():
                 await self.level_camera()
+
+    moved = False  # the character turned out to be in the other farm; what the bot was doing there is off
+
+    async def was_moved(self, p) -> bool:
+        """2026-12-24: while the bot waited in farm 2 the player ran back to farm 1. The bot went on as if it was in farm 2,
+        and into a wall. p: where we are now. A misread heading also gives a place in the other farm, so look three times,
+        turned a little."""
+        if self.farms != 2 or self.outside or learned.farm_at(p) in (None, learned.farm()):
+            return False
+        for _ in range(3):
+            await self.turn(int(25 * COUNTS_PER_DEG))
+            _, _, _, p = await self.locate()
+            if learned.farm_at(p) in (None, learned.farm()):
+                return False
+        print(f"  farm {3 - learned.farm()}: the character was moved there, going on from here")
+        self._switch(3 - learned.farm())
+        self.moved = True
+        return True
 
     async def find_farm(self):
         """At Start: which farm are we in? Out in the yard (a stopped trip): in through the nearer door."""
@@ -2908,6 +2944,11 @@ async def main(a):
                     _, d = await bot.see("_check")
                     now = time.time()
                     print(f"[{time.strftime('%H:%M:%S')}] {fmt(d)}")
+                    if bot.moved or bot.pos_frame == bot.n and await bot.was_moved(bot.last_pos):
+                        bot.moved = False
+                        await bot.find_farm()  # (in through the door, if it stands in the yard)
+                        sched, target, no_storage = scheds[learned.farm()], None, 0.0
+                        continue
                     if d["harvest_menu"]:  # active (white) Harvest only shows on a ready table
                         fresh = bot.pos_frame == bot.n  # position read from this very frame?
                         pos, hd = (bot.last_pos, bot.last_heading) if fresh else (None, None)
@@ -2973,16 +3014,16 @@ async def main(a):
                                     bot.no_rush = left > 0  # stop for good only when it fails three times in a row
                                     banked = await bot.bank()
                                     bot.no_rush = False
-                                    if banked or not left:
+                                    if banked or not left or bot.moved:
                                         break
                                     print("  the bag didn't get empty: trying again in a moment")
                                     await asyncio.sleep(20)
                                     await bot.return_home()
-                                if not banked:
+                                if not banked and not bot.moved:
                                     print("  couldn't reach the safe; stopping so nothing gets wasted")
                                     return
                                 last_free = None  # re-read after banking
-                                carrying = False
+                                carrying = not banked
                         else:
                             print(f"  bag check skipped ({since_check}/{a.bag_every}, at least {worst_free} slots free)")
                         continue

@@ -69,6 +69,12 @@ BARS = [(x, y) for y in (221, 334) for x in (461, 574, 687)]   # where each bar 
 BAR_LEN = 100.2
 
 
+def _greenish(part, by):
+    """Where the game's yellow-green is: green and red well over blue. Holds in every shade of it, players' colors differ."""
+    a = part.astype(np.int16)
+    return np.minimum(a[..., 1], a[..., 2]) - a[..., 0] > by
+
+
 def growth(img):
     """How far the plant that's furthest behind has grown (0-1), or None: see plants()."""
     out = plants(img)
@@ -79,11 +85,10 @@ def plants(img):
     """How far each plant of an opened grow table has grown (0-1), or None when that screen isn't open. Each grows on its
     own: they were planted at different times. A ripe one has no bar at all any more, not even its grey track: 1.0."""
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     out = []
     for x, y in BARS:
-        take = hsv[y + 9:y + 27, x + 34:x + 68]  # the green word TAKE under it
-        if ((take[..., 0] > 28) & (take[..., 0] < 45) & (take[..., 1] > 130) & (take[..., 2] > 170)).mean() < 0.12:
+        # the green word TAKE under it (0.51-0.58 of this spot is green, 0.41 with much paler colors, 0.00 without a plant)
+        if not 0.2 < _greenish(img[y + 9:y + 27, x + 34:x + 68], 45).mean() < 0.85:
             continue  # no plant in this pot
         if g[y - 1:y + 2, x + 2:x + 98].mean() < 70:  # panel 49, grey track 100, white 234
             out.append(1.0)
@@ -98,12 +103,14 @@ def plants(img):
 
 
 def menu_choice(img):
-    """Which line of a grow table's menu has the green frame: 0 Harvest, 1 Open, 2 Modification, or None."""
-    hsv = cv2.cvtColor(img[478:572, 762:904], cv2.COLOR_BGR2HSV)
-    lime = (hsv[..., 0] > 28) & (hsv[..., 0] < 45) & (hsv[..., 1] > 120) & (hsv[..., 2] > 150)
-    n = [int(lime[a:a + 36].sum()) for a in (2, 30, 58)]
+    """Which line of a grow table's menu has the green frame: 0 Harvest, 1 Open, 2 Modification, or None.
+    Told by the frame's long top and bottom line, not by its exact green: with a player whose colors are a little paler
+    (2026-12-24) too few pixels were green enough, so half of his tables' growth was never read."""
+    green = _greenish(img[478:572, 768:898], 40).mean(axis=1)  # how much of each row, 0-1
+    n = [min(green[y + 3:y + 9].max(), green[y + 29:y + 35].max()) * (np.median(green[y + 12:y + 26]) < 0.35)
+         for y in (0, 28, 56)]  # (nothing but green in between: a yellowish wall)
     k = int(np.argmax(n))
-    return k if n[k] > 120 else None
+    return k if n[k] > 0.7 else None
 
 
 def bag_open(img) -> bool:

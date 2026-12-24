@@ -240,6 +240,7 @@ OVERLAY_MOVE = {"on": False}  # the strip takes the mouse so it can be dragged (
 # ---------------------------------------------------------------- reading the log
 FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest first
     (r"^\s*farm (\d): there, every door is shut", lambda m: f"Now in grow farm {m[1]}, every door is shut", "info"),
+    (r"^\s*farm (\d): the character was moved there", lambda m: f"Your character is in farm {m[1]} now: going on from there", "info"),
     (r">>> harvest (\d+)/(\d+)", lambda m: f"Harvested a table  ({m[1]} so far)", "good"),
     (r"deposited \((\d+) clicks\)", lambda m: "Deposited the weed into the safe", "good"),
     (r"weed stacks still in bag: ([1-9]\d*)", lambda m: f"{m[1]} stacks didn't fit in the safe", "warn"),

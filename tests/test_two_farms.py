@@ -229,6 +229,41 @@ class TestTwoFarms(unittest.TestCase):
             self.assertEqual((w.free_storage, w.other["free_storage"]), (0, 0))
             print("house trips", len(to_house) / 2, "in the house", {k: v for k, v in w.safes.items() if v < 40}, file=sys.stderr)
 
+    def walks_off(self, seed, ends, waiting):
+        """2026-12-24, a player's report: he ran back to farm 1 while the bot waited in farm 2, and the bot ran into a wall."""
+        w = TwoFarms(95, (17.6, 15.4), grow=44.5 * MIN, seed=seed, hours=4)
+        moved, stir, see = [], w.stir, TwoBot.see
+
+        def off():
+            if len(moved) < 3 and w.t > w.t0 + (60 + 50 * len(moved)) * MIN and w.screen is None and basemap.in_room(w.pos) \
+                    and not any(w.open.values()):
+                w.swap()
+                w.pos = ends
+                moved.append(w.t)
+
+        async def watching(bot, tag=""):
+            if tag == "_watch":
+                off()
+            return await see(bot, tag)
+        if waiting:
+            with mock.patch.object(TwoBot, "see", watching):
+                self.night(w)
+        else:
+            w.stir = lambda: (stir(), off())
+            self.night(w)
+        self.assertEqual(self.why, "morning", self.said[-3000:])
+        self.assertEqual(len(moved), 3)
+        self.assertEqual(self.said.count("the character was moved there"), 3, self.said[-3000:])
+        rounds = 4 * 60 / 44.5
+        self.assertGreater(self.farm_rows(1), 0.75 * 6 * (rounds - 1), self.said[-3000:])
+        self.assertGreater(self.farm_rows(2), 0.75 * 3 * (rounds - 1), self.said[-3000:])
+
+    def test_the_player_walks_to_the_other_farm(self):
+        self.walks_off(31, (17.6, 18.1), False)  # even while the bot is walking somewhere
+
+    def test_the_player_walks_out_into_the_yard(self):
+        self.walks_off(32, (23.4, 4.5), True)
+
     def test_try_it_from_either_farm(self):
         """2026-12-23, a player: "when I hit Try it, it looks around, then stopped". The way to the house starts in farm 1."""
         house = tuple(k for k in SAFE_AT if k.startswith("garage"))
