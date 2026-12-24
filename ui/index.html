@@ -880,8 +880,11 @@ $("updGo").onclick = async () => {
 $("bCheck").onclick = async () => { $("verNote").textContent = "Checking…"; const r = await api("/api/check_update", {}); toast(r.msg, !r.ok); };
 $("bReset").onclick = async () => { const r = await api("/api/reset_settings", {}); saved = r.settings; buildSettings(saved); markDirty(); toast("Back to defaults"); };
 $("bTeach").onclick = async () => {
-  $("teachNote").textContent = "Looking…";
-  const r = await api("/api/teach_safe", {}); $("teachNote").textContent = r.msg; toast(r.ok ? "Safe saved" : r.msg, !r.ok);
+  const b = $("bTeach"); if (b.disabled) return;
+  b.disabled = true; $("teachNote").textContent = "Looking… keep standing there. The first time after an update can take a minute.";
+  try { const r = await api("/api/teach_safe", {}); $("teachNote").textContent = r.msg; toast(r.ok ? "Storage saved" : r.msg, !r.ok); }
+  catch { $("teachNote").textContent = "The app didn't answer. Close it, open it again and try once more."; }
+  finally { b.disabled = false; }
 };
 $("bHouse").onclick = async () => {
   const on = !(last.settings && last.settings.house_safes);

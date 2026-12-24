@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WP_HOME = os.path.join(os.path.expanduser("~"), ".windowpilot")
 TOKEN_FILE = os.path.join(WP_HOME, "token")
 PORT = 47823
+ENGINE_WAIT = 90  # s. It takes 2-5; much longer the first time after an update on a busy PC
 ENGINE_CANDIDATES = [
     os.path.join(HERE, "windowpilot", "engine", "server.py"),
     os.path.join(os.path.expanduser("~"), "Downloads", "WindowPilot", "engine", "server.py"),
@@ -55,7 +56,8 @@ def start_engine(tok: str):
     env = dict(os.environ, WP_TOKEN=tok, PYTHONUNBUFFERED="1")
     proc = subprocess.Popen([sys.executable, engine, "--port", str(PORT), "--parent", str(os.getpid())],
                             env=env, stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    for _ in range(60):
+    until = time.monotonic() + ENGINE_WAIT
+    while time.monotonic() < until:
         time.sleep(0.25)
         if healthy(tok):
             return proc

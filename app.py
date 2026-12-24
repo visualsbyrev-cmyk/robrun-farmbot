@@ -499,12 +499,21 @@ def forget_base():
             os.remove(f)
 
 
+TEACH_WAIT = 90  # s. It takes 1-3, but the first time after an update on a busy PC 20 weren't enough (2026-12-24)
+
+
 def teach_safe():
+    import run
+    run.token()  # farm_bot reads this file; before the very first Start it isn't there yet
     # A desktop app launched with system Python may not have the capture modules.
-    result = subprocess.run(
-        [PY, "-c", "import app,json; print(json.dumps(app.capture_storage_spot()))"],
-        cwd=HERE, capture_output=True, text=True, timeout=20,
-        creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        result = subprocess.run(
+            [PY, "-c", "import app,json; print(json.dumps(app.capture_storage_spot()))"],
+            cwd=HERE, capture_output=True, text=True, timeout=TEACH_WAIT,
+            creationflags=subprocess.CREATE_NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        return False, ("Your PC took too long to look at the game. Click into ROB RUN once, stand in front of your storage "
+                       "and try again. Or just press Start in your grow room: the bot looks for the storage itself.")
     if result.returncode:
         if "ModuleNotFoundError" in result.stderr:
             return False, "Missing capture components. Run the latest installer again, then reopen the app."
@@ -532,7 +541,7 @@ def capture_storage_spot():
         return False, "Couldn't take a screenshot of the game (is it minimized?)."
     img = got[0]
     if not (inventory.safe_prompt(img) or inventory.safe_open(img)):
-        return False, "Stand close enough to see your safe or nightstand with Open, then press Teach again."
+        return False, "Stand close enough to see your safe or nightstand with Open, then press Show it my storage again."
     h = compass_heading(img)
     if h is None:  # no N on the compass: use the minimap outline (needs the map rotation learned)
         o = minimap.outline(img)
@@ -547,7 +556,7 @@ def capture_storage_spot():
             if q is not None:
                 cands.append((math.hypot(q[0] - home[0], q[1] - home[1]) if home else 0, hh))
         if not cands or (home is None and len(cands) > 1):
-            return False, "Can't tell which way you're facing: turn so the N shows on the compass and press Teach again."
+            return False, "Can't tell which way you're facing: turn so the N shows on the compass and press Show it my storage again."
         h = min(cands)[1]
     p = minimap.position(img, h)
     if p is None:

@@ -21,10 +21,7 @@ import time
 import urllib.request
 
 import cv2
-import httpx2
 import numpy as np
-from mcp import ClientSession
-from mcp.client.streamable_http import streamable_http_client
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOKEN = open(os.path.expanduser("~/.windowpilot/token"), encoding="utf-8").read().strip()
@@ -305,6 +302,11 @@ async def main(a):
         print("annotated:", dst)
         return
 
+    # Loaded here, not at the top: it takes longer than everything else together, and most who use this file only want
+    # its picture reading ("Show it my storage" ran out of time on a friend's PC, 2026-12-24).
+    import httpx2
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
     async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {TOKEN}"}, timeout=60) as hc:
         async with streamable_http_client(WP_URL, http_client=hc) as streams:
             async with ClientSession(streams[0], streams[1]) as s:
