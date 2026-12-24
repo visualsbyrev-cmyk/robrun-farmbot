@@ -289,6 +289,20 @@ def start_menu(img) -> bool:
     return _light_band(img) and not error_screen(img) and float(img[30:164, 32:189].mean()) < 60
 
 
+def _red_button(part) -> bool:
+    """The game's red buttons (SURRENDER, the places to respawn) are all of exactly one red."""
+    part = part.reshape(-1, 3).astype(np.float32)
+    return bool((np.abs(part - (72, 73, 254)).max(1) < 25).mean() > 0.5)
+
+
+def knocked_out(img) -> bool:
+    """Another player shot us down (KNOCKOUT, with a SURRENDER button), or it's over already (the FAIL! screen on its black
+    column, with where to respawn). 2026-12-24 14:30, in the yard between the farms."""
+    if _red_button(img[741:768, 770:824]) and _red_button(img[741:768, 606:660]):
+        return True
+    return int(img[60:200, 560:870].max()) < 12 and _red_button(img[508:536, 584:846])
+
+
 def error_screen(img) -> bool:
     """The game's own ERROR panel ("Server connection lost ... E-0201", with only Quit to desktop): a light band across
     the whole screen with that title. Nothing in the game works any more behind it."""

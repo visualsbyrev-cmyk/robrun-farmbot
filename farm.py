@@ -198,6 +198,11 @@ class Bot:
                              "Restart ROB RUN, walk to your grow room, then press Start farming again.")
         if inventory.start_menu(img):
             raise SystemExit(self.AT_MENU)
+        if inventory.knocked_out(img):  # no key does anything now, and coming back out would open the doors to whoever it was
+            raise SystemExit("Another player knocked your character out, so the bot stopped. "
+                             + ("It was at a door just then: check that it's shut. " if hotkey.door_open.is_set() else
+                                "Every door it used is shut. ")
+                             + "Look around your base before you respawn, then press Start farming again in your grow room.")
         t0 = time.perf_counter()
         p = self.position_quick(img)
         self.pos_frame = self.n if p is not None else self.pos_frame  # which frame last_pos is from
