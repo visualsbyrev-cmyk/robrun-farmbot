@@ -4,7 +4,7 @@
 ; What it does: copies the bot to %LOCALAPPDATA%\Programs\Rob Run Farm Bot (no admin needed), runs
 ; install.ps1 to set up Python and the packages (installs Python 3.12 with winget if it's missing),
 ; adds Start menu + desktop shortcuts to the app, and registers a normal uninstaller.
-; Updating: run a newer setup over it; settings.json, farm_setup.json and learned.json (your base) are kept. The app updates
+; Updating: run a newer setup over it; settings.json, farm_setup.json, farm_setup2.json and learned.json (your base) are kept. The app updates
 ; itself: it runs the new setup with /SILENT /UPDATE=1, and /UPDATE=1 makes setup reopen the app at the end.
 
 #ifndef AppVersion
