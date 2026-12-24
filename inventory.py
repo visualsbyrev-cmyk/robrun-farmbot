@@ -256,10 +256,16 @@ def cannot_perform(img) -> bool:
 def banner(img) -> bool:
     """One of the game's notices ("... is collecting tax", "new server available") slides across the whole screen at
     y 157-205, over the bag's and the safe's top row. See-through flat dark grey, told by the left edge, where no
-    panel is (2026-12-21: read as 6 items pushed out of the safe)."""
+    panel is (2026-12-21: read as 6 items pushed out of the safe). With something bright behind it the band isn't that
+    flat (2026-12-24: 3 stacks of weed read as 8 other items), but then its writing tells: in 9,600 pictures 12-30% of the
+    middle is white with a notice there, at most 8% without one."""
     s = img[166:196, 0:430].astype(np.float32)
     m = s.reshape(-1, 3).mean(axis=0)
-    return bool(s.std(axis=1).max() < 4.5 and s.std(axis=0).max() < 6 and m.max() - m.min() <= 2.5 and 33 <= m.mean() <= 44)
+    rows, cols, tint = s.std(axis=1).max(), s.std(axis=0).max(), m.max() - m.min()
+    if rows < 4.5 and cols < 6 and tint <= 2.5 and 33 <= m.mean() <= 44:
+        return True
+    return bool(rows < 20 and cols < 22 and tint <= 12 and 33 <= m.mean() <= 50
+                and (img[168:194, 520:900].min(axis=2) > 200).mean() > 0.1)
 
 
 def stack_left(before, after) -> bool:

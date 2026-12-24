@@ -648,6 +648,11 @@ class Bot:
         if not inventory.bag_open(img):  # slow to open sometimes: one more look before giving up
             await asyncio.sleep(0.6)
             img, _ = await self.see("_bag")
+        for _ in range(10):  # one of the game's notices slides over the top row, where the weed is: it's gone in 5 s
+            if not (inventory.bag_open(img) and inventory.banner(img)):
+                break
+            await asyncio.sleep(0.6)
+            img, _ = await self.see("_bag")
         summary = inventory.bag_summary(img) if inventory.bag_open(img) else None
         if inventory.bag_open(img):
             await self.call("press_key", keys="esc", mode="foreground")
