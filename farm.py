@@ -595,6 +595,14 @@ class Bot:
             await self.look(SCAN_STEP * 4)  # face away from the table we just checked
         return False
 
+    async def press_harvest(self, now):
+        """Press the interact key on a ready table: when that was, (perf_counter, time). 2026-12-24 13:30: the PC was out of
+        memory and stood still for 22 s between the look before the key and the key. Counted from that look the harvest was
+        over before it had begun, and walking away then would have cut it off."""
+        t0 = time.perf_counter()
+        await self.press_e()
+        return max(t0, time.perf_counter() - 1.0), max(now, time.time() - 1.0)
+
     async def harvest_started(self, t0: float, window: float = 3.0) -> bool:
         """Right after pressing the interact key on a ready table: did a harvest really start?
         Yes as soon as the game's HARVEST progress bar shows (it did within ~2 s on every real harvest).
@@ -2980,8 +2988,7 @@ async def main(a):
                         pos, hd = (bot.last_pos, bot.last_heading) if fresh else (None, None)
                         if pos is not None:
                             learned.add_table(pos)  # this base's table spots -> grow room + home
-                        t_press = time.perf_counter()
-                        await bot.press_e()
+                        t_press, now = await bot.press_harvest(now)
                         if not await bot.harvest_started(t_press):
                             no_start += 1
                             key = KEYMAP["interact"].upper()
