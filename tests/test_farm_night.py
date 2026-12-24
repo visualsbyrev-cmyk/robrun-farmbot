@@ -98,13 +98,17 @@ class Night(World):
         return None
 
     def icons(self):
-        n = int(self.sparks > 0 and self.rng.random() < self.sparks)
+        """Where the ready signs hang in the picture (px from the left)."""
+        out = [700] * int(self.sparks > 0 and self.rng.random() < self.sparks)
+        a = math.radians(self.h - self.d)
+        back, right = basemap.BEHIND + basemap.CAMERA[0], basemap.CAMERA[1]
+        cam = self.pos[0] - back * math.sin(a) + right * math.cos(a), self.pos[1] - back * math.cos(a) - right * math.sin(a)
         for i in self.tables:
             x, y = basemap.TABLES[i - 1]
-            off = abs((math.degrees(math.atan2(x - self.pos[0], y - self.pos[1])) - (self.h - self.d) + 180) % 360 - 180)
-            if self.t >= self.ready_at[i] and off < 40 and math.dist(self.pos, (x, y)) < 4 and self.rng.random() < 0.35:
-                n += 1
-        return n
+            way = (math.degrees(math.atan2(x - cam[0], y - cam[1])) - (self.h - self.d) + 180) % 360 - 180
+            if self.t >= self.ready_at[i] and abs(way) < 40 and math.dist(self.pos, (x, y)) < 4 and self.rng.random() < 0.35:
+                out.append(int(715 + 715 * math.tan(math.radians(way)) / basemap.HALF_VIEW))
+        return out
 
     def prompt(self):
         if self.screen or not self.storage:
@@ -138,7 +142,7 @@ class NightBot(farm.Bot):
         self.pos_frame = self.n
         r = w.reach() if w.screen is None and w.rng.random() < w.reliable else None
         box = [(0.95, 700, 400, 20, 20)]
-        return "img", {"ready": box * w.icons(), "growing": [], "harvest_menu": box if r and r[1] else [],
+        return "img", {"ready": [(0.95, x - 10, 400, 20, 20) for x in w.icons()], "growing": [], "harvest_menu": box if r and r[1] else [],
                        "table_menu": box if r and not r[1] else []}
 
     def reading(self):

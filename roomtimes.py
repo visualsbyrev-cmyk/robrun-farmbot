@@ -280,6 +280,19 @@ class RoomTimes:
         x.retry, x.tries, x.blind, x.missing, x.seen = 0.0, 0, 0, 0.0, 0.0
         x.bar = None  # a reading from before this harvest says nothing about what grows now
 
+    def planted_after_all(self, p, facing, signs):
+        """A table that's empty on the Farm page with a ready sign over it (`signs`: where they are in the picture, px from
+        the left): from now on it counts like the others. None if every sign may be another table's. (2026-12-24: the bushes
+        were filled in at the wrong table, and the ripe one was left standing all night.)"""
+        for x in signs:
+            (off, i), (second, _) = basemap.sign_over(p, facing, x)[:2]
+            if i + 1 in self.skip and off < 5 and second > off + 8:
+                self.skip = self.skip - {i + 1}
+                t = self.tables[i + 1]
+                t.retry, t.tries, t.blind, t.missing = 0.0, 0, 0, 0.0
+                return i + 1
+        return None
+
     def saw_icon(self, p, facing, t):
         """A ready icon is in view while nothing is due: whose? If one of the tables ahead is due any moment it's that
         one's; otherwise the nearest of them gets a visit."""

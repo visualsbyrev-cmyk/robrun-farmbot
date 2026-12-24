@@ -183,6 +183,15 @@ class TestTwoFarms(unittest.TestCase):
         self.assertGreater(self.farm_rows(1), 6)
         self.assertGreater(self.farm_rows(2), 3)
 
+    def test_ripe_plants_on_a_table_left_empty_on_the_farm_page(self):
+        w = self.night(TwoFarms(95, (17.6, 15.4), tables2=(1, 2, 4, 6), grow=30 * MIN, seed=7, hours=3, ready_in=0))
+        self.assertEqual(self.why, "morning", self.said[-3000:])
+        self.assertIn("table 1 has ripe plants, although it's empty on the Farm page", self.said)
+        self.assertGreater(self.said.count("(farm 2, table 1;"), 2, self.said[-3000:])
+        for i in (3, 5):  # really empty
+            self.assertNotIn(f"table {i} has ripe plants", self.said)
+        self.assertEqual(self.said.count("has ripe plants, although"), 1)  # from then on it's one of the farm's tables
+
     def test_starting_in_the_yard(self):
         w = self.night(TwoFarms(95, (23.4, 4.5), grow=44.5 * MIN, seed=6, hours=2))
         self.assertEqual(self.why, "morning", self.said[-3000:])

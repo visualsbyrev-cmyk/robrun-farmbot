@@ -246,6 +246,7 @@ FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest f
     (r"weed stacks still in bag: ([1-9]\d*)", lambda m: f"{m[1]} stacks didn't fit in the safe", "warn"),
     (r"learned: (.+)", lambda m: "Learned: " + m[1], "good"),
     (r"table (\d) really takes (\d+) min, not the (\d+)", lambda m: f"Table {m[1]} grows in {m[2]} min, not {m[3]}: check its upgrades", "warn"),
+    (r"table (\d) has ripe plants, although", lambda m: f"Table {m[1]} has ripe plants, but it's empty on the Farm page: harvesting it anyway", "warn"),
     (r"nothing ready: waiting .* \(ready in ([\d.]+) min(?:; farm \d in ([\d.]+) min)?\)",
      lambda m: f"Waiting, the next table is ready in {min(float(v) for v in m.groups() if v):.0f} min", "idle"),
     (r"table (\d): (\d+)% grown\b.*ready in ([\d.]+) min", lambda m: f"Table {m[1]} is {m[2]}% grown, ready in {float(m[3]):.0f} min", "info"),

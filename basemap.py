@@ -91,6 +91,21 @@ def looked_at(p, facing):
     return nearest(body(p, facing))
 
 
+CAMERA = (1.75, 0.25)   # px from a reading to the game's camera: behind it, and to its right
+HALF_VIEW = math.tan(math.radians(40))   # how far to either side the 1430 px wide picture shows
+
+
+def sign_over(p, facing, x):
+    """Whose sign is it that hangs at `x` in the picture taken at `p` (a reading) looking toward `facing`? The tables in the
+    order of how well they lie in that direction: [(degrees off, table)]. Measured on 340 signs on 2026-12-24: half of them
+    within 1.6 degrees of their table, 87% within 6."""
+    a = math.radians(facing)
+    cx = p[0] - CAMERA[0] * math.sin(a) + CAMERA[1] * math.cos(a)
+    cy = p[1] - CAMERA[0] * math.cos(a) - CAMERA[1] * math.sin(a)
+    way = facing + math.degrees(math.atan((x - 715) / 715 * HALF_VIEW))
+    return sorted((abs((math.degrees(math.atan2(tx - cx, ty - cy)) - way + 180) % 360 - 180), i) for i, (tx, ty) in enumerate(TABLES))
+
+
 def way_length(a, b):
     way = [a, *room_path(a, b)]
     return sum(math.dist(p, q) for p, q in zip(way, way[1:]))

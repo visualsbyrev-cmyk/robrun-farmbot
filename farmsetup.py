@@ -67,6 +67,16 @@ def unplanted(setup):
     return empty if len(empty) < TABLES else set()
 
 
+def to_skip(sched, path):
+    """The tables the bot needn't look at: nothing planted there on the Farm page. Unless it harvested one since that was
+    filled in: then the page is wrong about it."""
+    try:
+        said = os.path.getmtime(path)
+    except OSError:
+        said = 0.0
+    return {i for i in unplanted(load(path)) if (sched.tables[i].last or 0.0) <= said}
+
+
 def upgrades_for(seconds):
     """The upgrades that most likely explain a real grow time. Fan and pump (or with the lamp) are nearly the same, so
     of two about as near it's the one bought first."""

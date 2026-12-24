@@ -1337,13 +1337,17 @@ class Bot:
         go = self.strides() and p is not None and not kw.get("fine") and not kw.get("line")
         here = learned.body(p, h) if go and not (self.outside or self.exactly) else p
         way = learned.room_path(here, target, spots.costly(time.time()) if learns else ())
-        self.hit, t0 = None, time.time()
+        self.hit, t0, farm = None, time.time(), learned.farm()
         if go:
             kw["via"] = way[:-1]
         else:
             for q in way[:-1]:
                 await self.walk_to(q, tol=1.0, max_steps=12)
+                if learned.farm() != farm:  # the player ran to the other farm: `target` is in this one
+                    return False
         ok = await self.walk_to(target, tol=tol, **kw)
+        if learned.farm() != farm:
+            return False
         if learns:
             pts = [p if self.exactly else learned.body(p, h), *way]
             far = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
@@ -1747,7 +1751,23 @@ class Bot:
         drifts over a table's clock (2026-12-22 08:43). They move on; the sign stays."""
         await asyncio.sleep(0.4)
         _, d = await self.see("_watch")
-        return bool(d["ready"])
+        self.signs = [x + w // 2 for _, x, _, w, _ in d["ready"]]  # where they hang in the picture
+        return bool(self.signs)
+
+    async def whose_sign(self, sched):
+        """still_ready() just saw a ready sign while nothing is due: the table to go to, or None. Also says so in the log."""
+        _, _, h, p = await self.locate()
+        at = learned.in_building(p, h) or learned.in_building(self.last_pos, self.last_heading)
+        if not at:
+            return None
+        found = sched.planted_after_all(*at, self.signs)
+        if found:
+            print(f"  table {found} has ripe plants, although it's empty on the Farm page: going there")
+            return found
+        early = sched.saw_icon(*at, time.time())
+        if early:
+            print(f"  table {early} shows its ready sign: going there")
+        return early
 
     async def scan_around(self) -> bool:
         """Turn a full circle in steps; True as soon as a ready icon is in view."""
@@ -2910,7 +2930,7 @@ async def main(a):
                         picks[n] = farmsetup.Watch(farmsetup.PATH if n == 1 else farmsetup.PATH2)
                         s_.plan(picks[n].changed())
                         if n == 2:
-                            s_.skip = farmsetup.unplanted(farmsetup.load(farmsetup.PATH2))
+                            s_.skip = farmsetup.to_skip(s_, farmsetup.PATH2)
                         known = sum(1 for t in s_.tables.values() if t.harvests)
                         print(f"  {f'farm {n}, ' if bot.farms > 1 else ''}tables: {6 - len(s_.skip)} places, harvested at {known} of them before, "
                               f"grow time ~{s_.grow_time() / 60:.0f} min")
@@ -2936,7 +2956,7 @@ async def main(a):
                         if changed is not None:
                             s_.plan(changed)
                             if n == 2:
-                                s_.skip = farmsetup.unplanted(farmsetup.load(farmsetup.PATH2))
+                                s_.skip = farmsetup.to_skip(s_, farmsetup.PATH2)
                             s_.save(s_.path)
                             print(f"  the tables were changed in the app: next one due in ~{s_.seconds_until_next(time.time()) / 60:.0f} min")
                     if bot.leave_now:  # the bag and this farm's storage are full
@@ -3096,11 +3116,8 @@ async def main(a):
                             continue
                         target = None
                         if d["ready"] and now >= no_icons and await bot.still_ready():  # a ready sign while nothing is due: believe it
-                            at = learned.in_building(bot.last_pos, bot.last_heading)
-                            early = at and sched.saw_icon(*at, now)
                             no_icons = now + 240  # once, in case it's a false alarm
-                            if early:
-                                print(f"  table {early} shows its ready sign: going there")
+                            if await bot.whose_sign(sched):
                                 continue
                         wait = sched.seconds_until_next(now)
                         # nothing to harvest for a while: empty the bag, then stand still until the next table is ready
@@ -3170,9 +3187,8 @@ async def main(a):
                             if await bot.watch(min(a.idle_wait, wait), sched, icons=now >= no_icons):
                                 if bot.saw_menu:
                                     continue
-                                at = learned.in_building(bot.last_pos, bot.last_heading)
-                                early = at and sched.saw_icon(*at, time.time())
-                                print(f"  something looks ready early: {f'table {early}' if early else 'but no table is there'}")
+                                if not await bot.whose_sign(sched):
+                                    print("  something looks ready early, but no table is there")
                                 no_icons = time.time() + 240  # if it was a false alarm, don't run after it again
                         continue
                     if d["ready"]:
