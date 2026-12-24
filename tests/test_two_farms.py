@@ -229,6 +229,33 @@ class TestTwoFarms(unittest.TestCase):
             self.assertEqual((w.free_storage, w.other["free_storage"]), (0, 0))
             print("house trips", len(to_house) / 2, "in the house", {k: v for k, v in w.safes.items() if v < 40}, file=sys.stderr)
 
+    def test_try_it_from_either_farm(self):
+        """2026-12-23, a player: "when I hit Try it, it looks around, then stopped". The way to the house starts in farm 1."""
+        house = tuple(k for k in SAFE_AT if k.startswith("garage"))
+        for seed, start in ((21, 1), (22, 2)):
+            w = TwoFarms(95, (17.6, 15.4), grow=44.5 * MIN, seed=seed, hours=2, start=start, house=house)
+            w.bagged = 7
+            self.night(w, grow_room_only=False, storage_now=True)
+            self.assertEqual(self.why, "finished", self.said[-3000:])
+            self.assertEqual((w.bagged, w.stored + w.other["stored"]), (0, 7), self.said[-3000:])
+            self.assertIn("open front door", [x[1] for x in w.trips])
+            self.assertEqual(w.no, 1)
+            self.assertTrue(10 < w.pos[0] < 24.9 and 10.8 < w.pos[1] < 24, w.pos)
+
+    def test_try_it_says_why_it_did_not_work(self):
+        w = TwoFarms(95, (17.6, 15.4), grow=44.5 * MIN, seed=23, hours=2, start=2, house=("garage 1",))
+        w.jammed = {2}  # can't get out of the second farm
+        self.night(w, grow_room_only=False, storage_now=True)
+        self.assertIn("farm 1", self.why)
+        self.assertEqual(w.crossed, [])
+        w = TwoFarms(95, (17.6, 15.4), grow=44.5 * MIN, seed=24, hours=2)  # no safe anywhere in the house
+        self.night(w, grow_room_only=False, storage_now=True)
+        self.assertIn("no safe", self.why)
+        w = TwoFarms(95, (17.6, 15.4), grow=44.5 * MIN, seed=25, hours=2, house=("garage 1",))
+        w.base = None  # couldn't read which way the base faces
+        self.night(w, grow_room_only=False, storage_now=True)
+        self.assertIn("which way your base faces", self.why)
+
 
 del mid, DOORS
 class TestMoneyInEveryStorage(unittest.TestCase):

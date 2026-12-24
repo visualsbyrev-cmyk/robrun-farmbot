@@ -331,7 +331,7 @@ class TestNight(unittest.TestCase):
                 except BaseException as e:  # SystemExit comes out of the fake session
                     self.why = str(e)
             self.left = copy.deepcopy(learned._D)
-            with open(path) as f:
+            with open(path if os.path.exists(path) else os.devnull) as f:
                 self.saved = f.read()
         finally:
             learned._D.clear()

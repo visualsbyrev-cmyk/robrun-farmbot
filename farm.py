@@ -2822,10 +2822,21 @@ async def main(a):
                     bot.look_only = True
                     print("house check:", await bot.storage_trip(), learned.slots())
                     return
-                if a.storage_now:   # test: one storage trip now (doesn't need the main safe to be full)
+                if a.storage_now:   # "Try it": one storage trip now (doesn't need the main safe to be full)
+                    # 2026-12-23, a player: "it looks around, then stopped", without a word. The way to the house starts in
+                    # farm 1, so from the other one it's over there first; and whatever goes wrong, say so.
+                    if learned.base_dir() is None:
+                        raise SystemExit("The bot couldn't tell which way your base faces, so it didn't go to your house. Stand in "
+                                         "the middle of your grow room, then press Try it again.")
+                    if learned.farm() == 2 and not await bot.change_farm():
+                        raise SystemExit("The way to your house starts in farm 1, and the bot couldn't get there from farm 2. "
+                                         "Walk your character into farm 1, then press Try it again.")
                     safes = [i for i, st in enumerate(bot.storage_route()) if "safe" in st]
                     bot.storage_full = set(safes[:a.skip_safes])  # test the farther safes
-                    print("storage trip:", await bot.storage_trip())
+                    ok = await bot.storage_trip()
+                    print("storage trip:", ok)
+                    if not ok:
+                        raise SystemExit(f"{bot.trip_note or 'Every safe in your house is full'}. The bot is back in your grow room.")
                     return
                 room = learned.base_dir() is not None  # we know the room: its six tables, no spots to learn
                 # flip_radius=0: here a misread heading also mirrors the position far away, so "same spot,
