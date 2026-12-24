@@ -50,6 +50,39 @@ class TestPalerColors(unittest.TestCase):
         self.assertIsNone(inventory.plants(screen([None] * 6)))
 
 
+class TestEveryKindOfPlant(unittest.TestCase):
+    """2026-12-24: one Legendary plant and the whole table couldn't be read. (panel, track, white) as in the game's pictures."""
+    KINDS = {"uncommon": ((38, 61, 45), (100, 112, 104), (232, 241, 241)), "epic": ((81, 51, 76), (118, 105, 118), (240, 236, 244)),
+             "epic, lower row": ((81, 51, 76), (116, 101, 114), (227, 221, 231)), "legendary": ((36, 99, 117), (85, 122, 132), (204, 225, 236))}
+
+    def table(self, plants):
+        img = np.full((804, 1430, 3), 49, np.uint8)
+        for (x, y), (kind, part) in zip(inventory.BARS, plants):
+            panel, track, white = self.KINDS[kind]
+            img[y - 75:y + 36, x - 5:x + 107] = panel
+            img[y + 5:y + 32, x:x + 102] = 75
+            if part < 1:
+                img[y - 1:y + 3, x:x + 102] = track
+                img[y - 1:y + 3, x:x + round(part * 100)] = white
+            for k in range(3):
+                cv2.putText(img, "TAKE", (x + 34 + k, y + 23 + k), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (60, 255, 190), 2)
+        return img
+
+    def test_growing(self):
+        for part in (0.0, 0.02, 0.3, 0.46, 0.8, 0.97):
+            for kinds in (["legendary"] * 6, ["uncommon", "epic", "epic", "epic, lower row", "legendary", "epic, lower row"]):
+                got = inventory.plants(self.table([(k, part) for k in kinds]))
+                self.assertEqual(len(got or []), 6, (kinds, part))
+                for g in got:
+                    self.assertAlmostEqual(g, part, delta=0.012, msg=f"{kinds} {part}")
+
+    def test_ripe(self):
+        """No bar any more: only its panel is there, and the gold one is nearly as bright as a bar's track."""
+        for kind in self.KINDS:
+            self.assertEqual(inventory.plants(self.table([(kind, 1)] * 3 + [("uncommon", 0.5)] * 3))[:3], [1.0] * 3, kind)
+            self.assertEqual(inventory.growth(self.table([(kind, 1)] * 6)), 1.0, kind)
+
+
 class TestMenuFrame(unittest.TestCase):
     """2026-12-24, a player's pictures: the menu's green frame a little paler, so the line it's on wasn't read and neither
     was the growth of half his tables."""

@@ -90,16 +90,22 @@ def plants(img):
         # the green word TAKE under it (0.51-0.58 of this spot is green, 0.41 with much paler colors, 0.00 without a plant)
         if not 0.2 < _greenish(img[y + 9:y + 27, x + 34:x + 68], 45).mean() < 0.85:
             continue  # no plant in this pot
-        if g[y - 1:y + 2, x + 2:x + 98].mean() < 70:  # panel 49, grey track 100, white 234
+        # the panel shines through the grey track: a Legendary plant's gold one is bright itself (97, track 121), so its bar
+        # looked covered up and the whole table couldn't be read (2026-12-24). Gold has next to no blue: panel 36-51 in the
+        # darkest color, track 85-106, white 200-235.
+        if img[y - 1:y + 2, x + 2:x + 98].min(axis=2).mean() < 70:
             out.append(1.0)
             continue
-        row = np.clip((g[y - 1:y + 2, x - 1:x + 103].mean(axis=0) - 110) / 110, 0, 1)  # half a pixel counts as half
+        low = 110 + 0.45 * max(0.0, float(g[y - 6:y - 3, x:x + 100].mean()) - 65)
+        row = np.clip((g[y - 1:y + 2, x - 1:x + 103].mean(axis=0) - low) / (220 - low), 0, 1)  # half a pixel counts as half
         n = float(row.sum())
         if row[int(n) + 4:].sum() > 1.5:
             return None  # white further on: something else lies over it
         out.append(min(1.0, n / BAR_LEN))
     # a single plant only counts with the bag beside it, as on that screen (one green word somewhere isn't a table)
-    return out if len(out) >= 2 or out and bag_open(img) else None
+    if len(out) < 2 and not (out and bag_open(img)) or safe_open(img):  # (gold things in a safe look like the word)
+        return None
+    return out
 
 
 def menu_choice(img):
