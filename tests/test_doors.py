@@ -10,6 +10,7 @@ import asyncio
 import os
 import sys
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -165,9 +166,46 @@ class TestCrossDoor(NoLearning):
     def test_lagging_prompt_never_double_presses(self):
         g = Game(lag=3)  # the prompt shows the old state for 3 more frames after each flip
         bot = FakeBot(g)
+        bot.DOOR_WAIT = farm.Bot.DOOR_WAIT  # as in the real bot: on a busy PC half a second is only a look or two
         run(bot.cross_door(DOOR))
         self.assertTrue(g.shut)
         self.assertEqual(g.presses, 2, g.log)
+
+    def test_a_frozen_server(self):
+        """2026-12-24: it answers one press late. Longer than DOOR_WAIT, and the bot has pressed again by then: both are
+        answered in a row, and in between the door looked shut for a moment while it ended up open."""
+        class Slow(Game):
+            def __init__(self, late, which):
+                super().__init__()
+                self.t, self.late, self.which, self.queue = 0.0, late, which, []
+
+            def press(self):
+                self.presses += 1
+                at = self.t + (self.late if self.presses == self.which else 0.15)
+                self.queue.append(max([at] + [q + 0.02 for q in self.queue]))
+
+            def look(self):
+                self.t += 0.12
+                while self.queue and self.queue[0] <= self.t:
+                    self.queue.pop(0)
+                    self.shut = not self.shut
+                return SHUT if self.shut else OPEN
+
+        for which in (1, 2):  # while opening, while closing
+            for late in [0.5, 2.9, 10.0] + [3 + k / 20 for k in range(25)]:
+                g = Slow(late, which)
+                bot = FakeBot(g)
+                bot.DOOR_WAIT = farm.Bot.DOOR_WAIT
+
+                async def sleep(s=0):
+                    g.t += s
+                with mock.patch.object(farm.asyncio, "sleep", sleep), \
+                        mock.patch.object(farm, "time", mock.Mock(time=lambda: g.t, perf_counter=lambda: g.t)):
+                    run(bot.cross_door(DOOR))
+                for _ in range(100):
+                    g.look()  # whatever the server still had to answer
+                self.assertTrue(g.shut, (which, late, g.presses))
+                self.assertFalse(hotkey.door_open.is_set())
 
     def test_missed_press_is_repeated_only_after_reading_it_still_shut(self):
         g = Game(deaf=1)

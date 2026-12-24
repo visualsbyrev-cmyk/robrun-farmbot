@@ -2382,17 +2382,34 @@ class Bot:
                 hotkey.door_open.set()  # from the first press on, a stop waits until we've closed it
             print(f"  door: {'opening' if want == 'open' else 'closing'} it ({KEYMAP['interact'].upper()})")
             await self.press_interact("_door")
+            self.door_presses += 1
             if await self.wait_door("close" if want == "open" else "open"):
                 return True
         return False
+
+    door_presses = 0  # since we began closing this door
+
+    async def stays_shut(self, secs=2.0) -> bool:
+        """Pressed more than once: when the server froze for longer than DOOR_WAIT it answers both presses in a row, so the
+        door shuts and swings open again, and one look in between isn't enough. Watch it a little longer."""
+        t_end, head, btn = time.time() + secs, None, None
+        while time.time() < t_end:
+            await asyncio.sleep(0.2)
+            _, (head, btn) = await self.read_prompt()
+            if head == "door" and btn == "close":
+                print("  door: it's open again (the game was lagging)")
+                return False
+        return head == "door" and btn == "open"
 
     async def ensure_shut(self, facings, minutes=3.0, key=None, spot=None):
         """Close the door we came through and see it shut. Keeps at it for a few minutes (an open door lets
         raiders in), then stops the bot with a clear message rather than walking away."""
         t_end, n = time.time() + minutes * 60, 0
+        self.door_presses = 0
         while time.time() < t_end:
             for f in facings:
-                if await self.set_door("shut", f, tries=2, key=key, spot=spot):
+                if await self.set_door("shut", f, tries=2, key=key, spot=spot) and (
+                        self.door_presses < 2 or await self.stays_shut()):
                     hotkey.door_open.clear()
                     print("  door: shut (checked on screen)")
                     return
