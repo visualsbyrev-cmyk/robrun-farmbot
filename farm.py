@@ -1583,7 +1583,8 @@ class Bot:
                 first = False
                 icon = icon or bool(d_["ready"])
             if icon:
-                return "icon"
+                saw(False)  # it's ripe, but its menu doesn't show from here: that's a bad place all the same. (Not counted
+                return "icon"  # until 2026-12-24, so a place on trial that failed was tried again every round)
             await self.face(facing)
             await self.walk(0.2)  # the prompt only shows close by
         saw(False)
