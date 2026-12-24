@@ -629,6 +629,7 @@ def safe_crop():
 _safe_last = [None]  # the last one that could be read
 _ocr_one = threading.Lock()
 STORED = os.path.join(RUNS, "_stored.json")  # {place: {"t": when, "value": $}}
+_stored_one = threading.Lock()
 _safe_cache = {}  # screenshot path -> value in $ (or None if it couldn't be read for sure)
 
 
@@ -675,6 +676,11 @@ def _value_on(f):
 def storages():
     """[{name, value, seen}] of each storage the bot has put weed into in this base: with two grow farms (and the
     house) there are several. The values are kept in a file: the pictures they were read from get deleted."""
+    with _stored_one:  # (one request at a time: one that read the file while another wrote it saw nothing in it, wrote
+        return _storages()  # that back, and farm 1's $4,068,000 were gone from the total, 2026-12-24 09:29)
+
+
+def _storages():
     import learned
     try:
         with open(STORED, encoding="utf-8") as f:
@@ -692,8 +698,9 @@ def storages():
         out.append({"name": f"Farm {place}" if place in ("1", "2") else "House", "value": v, "t": t})
     if now != kept:
         try:
-            with open(STORED, "w", encoding="utf-8") as f:
+            with open(STORED + ".new", "w", encoding="utf-8") as f:
                 json.dump(now, f)
+            os.replace(STORED + ".new", STORED)
         except OSError:
             pass
     return out

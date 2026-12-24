@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -314,6 +315,31 @@ class TestMoneyInEveryStorage(unittest.TestCase):
                   mock.patch.object(app, "_value_on", lambda f: self.read.get(os.path.basename(f))), mock.patch.object(app, "_safe_last", [None])):
             p.start()
             self.addCleanup(p.stop)
+
+    def test_asked_several_times_at_once(self):
+        """The window and a tool ask at the same moment: farm 1 went missing from the total (2026-12-24 09:29)."""
+        old = self.picture(1, "one.jpg", 4068000)
+        app.storages()
+        os.remove(old)
+        short, done = [], threading.Event()
+
+        def ask():
+            while not done.is_set():
+                got = {x["name"]: x["value"] for x in app.storages()}
+                if got.get("Farm 1") != 4068000:
+                    short.append(got)
+        ts = [threading.Thread(target=ask) for _ in range(4)]
+        for t in ts:
+            t.start()
+        for k in range(150):
+            learned._D["stored"]["2"] = ["run/two.jpg", k]
+            self.read["two.jpg"] = 1000 * k
+            open(os.path.join(self.tmp, "run", "two.jpg"), "w").close()
+            time.sleep(0.003)
+        done.set()
+        for t in ts:
+            t.join()
+        self.assertEqual(short[:3], [])
 
     def picture(self, place, name, value):
         os.makedirs(os.path.join(self.tmp, "run"), exist_ok=True)
