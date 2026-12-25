@@ -25,3 +25,5 @@ __pycache__/
 !docs/img/og.jpg
 learned.json.bak
 schedule.json.bak
+telegram.json
+telegram.json.new

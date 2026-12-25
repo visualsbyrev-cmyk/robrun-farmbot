@@ -158,7 +158,7 @@ class MovingNight(Moving, Night):
 class MovingNightBot(Walks, NightBot):
     def __init__(self, *a):
         super().__init__(*a)
-        self.cap = True
+        self.cap = mock.Mock(grab_detection_frame=lambda size: None)  # (its pictures come from see() below)
 
     async def see(self, tag="", **kw):
         self.w.go(LOOK + PLANTS - 0.12)

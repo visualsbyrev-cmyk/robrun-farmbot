@@ -60,6 +60,19 @@ bot. It goes to whichever farm has something ready, about 30 seconds from one to
 Each farm's weed goes into that farm's own storage, then into the other one's, and with **House safes** on into your house
 when both are full.
 
+### Messages on your phone (Telegram)
+
+Free, and set up in about 3 minutes: **Settings > Telegram > Connect Telegram**. You make your own Telegram bot with
+Telegram's @BotFather, paste its last message into the app, scan a code and press Start. From then on you get:
+
+- **Raid alarm**: three messages in a row when the game says your base is under attack, or when another player knocks you out
+- **Problems**: you dropped out of the server, the bot stopped or is stuck, a door may be open, the storage is full
+- **Summary**: every few hours and when it stops: tables harvested, about how much that made, what's in the storage
+- **Buttons**: status, a picture of the game, start, pause and stop (it asks before it starts or stops)
+
+Only your own chat is obeyed. The app has to be open and the PC on. To start from your phone, your character has to stand in
+your grow room. The alarm looks at the game's own notice, so it works while the bot is running.
+
 ### Good to know
 
 - It plays with real keyboard and mouse input and briefly brings the game to the front when it moves,
@@ -187,6 +200,7 @@ Double-click **ROB RUN Farm Bot** on your desktop (or `Open App.bat`). In the ap
   the last time the bot had it open (read with Windows' built-in OCR)
 - **Settings**: wait time, how often to walk round the tables, bag checks, when to deposit, when to stop.
   Saved in `settings.json`; used the next time you press Start
+- **Telegram** (in Settings): messages on your phone and buttons to control the bot from there (above)
 - **My base**: what the bot has learned about your base, and **Forget my base** if it keeps walking to the wrong places.
   Not needed for new bushes or upgrades: change those on the Farm tab
 
@@ -224,6 +238,7 @@ and in each only the last ~30 minutes of everyday screenshots. Every harvest, ba
 | File | What |
 |---|---|
 | `app.py` / `ui/` / `Open App.bat` | The app (same look as Rob Run Overlay): start/pause/stop, settings, live view, safe value |
+| `phone.py` | Telegram: the messages, the buttons in the chat and connecting it (`telegram.json` = your connection, locked by Windows) |
 | `overlay.py` | The in-game strip (click-through, never takes focus; not in the bot's screenshots) |
 | `ocr.ps1` | Reads the safe's $ value with Windows' built-in OCR |
 | `hands.py` | Steering while walking: mouse turns and letting go of W, sent while WindowPilot holds the key |

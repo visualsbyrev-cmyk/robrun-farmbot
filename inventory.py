@@ -276,6 +276,7 @@ def stack_left(before, after) -> bool:
     return b < a
 
 
+ATTACK_TEXT = cv2.imread(os.path.join(HERE, "templates", "under_attack.png"), cv2.IMREAD_GRAYSCALE)
 ERROR_TITLE = cv2.imread(os.path.join(HERE, "templates", "error_title.png"), cv2.IMREAD_GRAYSCALE)
 
 
@@ -301,6 +302,15 @@ def knocked_out(img) -> bool:
     if _red_button(img[741:768, 770:824]) and _red_button(img[741:768, 606:660]):
         return True
     return int(img[60:200, 560:870].max()) < 12 and _red_button(img[508:536, 584:846])
+
+
+def under_attack(img) -> bool:
+    """The game's notice "YOUR BASE IS UNDER ATTACK!": black on a light strip across the whole screen, for a few seconds
+    (2026-12-24 14:55, while raiders were in the house)."""
+    if not all(p.mean() >= 215 and p.std() <= 6 for p in (img[209:240, 5:560:8], img[209:240, 870:1425:8])):
+        return False
+    g = cv2.cvtColor(img[200:248, 570:860], cv2.COLOR_BGR2GRAY)
+    return cv2.minMaxLoc(cv2.matchTemplate(g, ATTACK_TEXT, cv2.TM_CCOEFF_NORMED))[1] >= 0.7
 
 
 def error_screen(img) -> bool:

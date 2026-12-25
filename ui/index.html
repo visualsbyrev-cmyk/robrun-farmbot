@@ -263,6 +263,25 @@ ol.steps b{font-weight:700}
 .ovrow .cap{margin-right:auto}
 .ovrow button{min-height:26px;font-size:12px;padding:0 11px}
 
+/* Telegram: connecting (a code to scan, the steps beside it), then its switches */
+.tgh{display:grid;grid-template-columns:34px 1fr auto;gap:11px;align-items:center}
+.tgh i{width:34px;height:34px;border-radius:50%;background:#2aa1de;color:#fff;display:grid;place-items:center}
+.tgh svg{width:18px;height:18px;margin:1px 2px 0 0}
+.tgb{display:grid;grid-template-columns:150px minmax(0,1fr);gap:18px;align-items:center;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:12px;padding:14px}
+.tgb>img{width:150px;height:150px;border-radius:10px;background:#fff;display:block}
+.tgb.noqr{grid-template-columns:1fr}.tgb.noqr>img{display:none}
+.tgb ol.steps{margin:0;gap:11px}
+.tgb ol.steps li{font-size:13px;align-items:baseline}
+.tgb li button{min-height:26px;font-size:12px;margin:0 3px}
+.tgb code{font:600 12.5px/1 Consolas,monospace;background:rgba(255,255,255,.09);border-radius:5px;padding:2px 6px;user-select:text}
+.tgin{display:flex;gap:7px;margin-top:8px}
+.tgin input{flex:1;min-width:0;height:34px;padding:0 11px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:var(--ink);font:13px var(--body);outline:none}
+.tgin input:focus{border-color:var(--lime)}
+.tgin button{min-height:34px!important;margin:0!important}
+.tgno{display:block;margin-top:7px;color:#ffb0b0;font-size:12.5px}
+.tgs{display:grid;grid-template-columns:1fr 1fr;gap:12px 24px}
+.tgs .seg{margin-top:7px}
+
 /* modal + toast */
 .back{position:fixed;inset:0;background:rgba(10,9,14,.5);backdrop-filter:blur(6px);display:none;place-items:center;z-index:20;padding:20px}
 .back.show{display:grid}
@@ -367,6 +386,7 @@ ol.steps b{font-weight:700}
 
   <!-- SETTINGS -->
   <section data-pane="settings" class="page" hidden>
+    <div class="plate set wide" id="tg"></div>
     <div class="plate set" id="setNums"><span class="sect">Timing</span></div>
     <div class="plate set" id="setBools"><span class="sect">Behaviour</span></div>
     <div class="plate set wide">
@@ -548,7 +568,7 @@ function buildSettings(s) {
     const r = await api("/api/settings", { overlay_pos: b.dataset.pos });
     saved.overlay_pos = r.settings.overlay_pos; markDirty(); toast("Overlay moved");
   });
-  document.querySelectorAll("[data-pane=settings] input").forEach(i => i.addEventListener("input", markDirty));
+  document.querySelectorAll("[data-pane=settings] input[data-k]").forEach(i => i.addEventListener("input", markDirty));
   const two = document.querySelector('[data-pane=settings] input[data-k="two_farms"]');
   if (two) two.addEventListener("change", () => twoFarms(two.checked));  // the same as + Farm 2 on the Farm page: no Save needed
   const ov = document.querySelector('[data-pane=settings] input[data-k="overlay"]');
@@ -558,7 +578,7 @@ function buildSettings(s) {
   });
 }
 const readSettings = () => {
-  const o = {}; document.querySelectorAll("[data-pane=settings] input").forEach(i => o[i.dataset.k] = i.type === "checkbox" ? i.checked : +i.value);
+  const o = {}; document.querySelectorAll("[data-pane=settings] input[data-k]").forEach(i => o[i.dataset.k] = i.type === "checkbox" ? i.checked : +i.value);
   const p = document.querySelector("#posBtns button[aria-pressed=true]"); if (p) o.overlay_pos = p.dataset.pos;
   Object.assign(o, readKeys($("setKeys")));
   return o;
@@ -660,6 +680,7 @@ function render(s) {
   $("bOv").textContent = s.settings.overlay ? "Hide" : "Show";
   $("moveBack").classList.toggle("show", !!s.overlay_move);
 
+  drawPhone(s.phone);
   const U = s.update; last.update = U;
   $("ver").textContent = U.current;
   $("bUpd").classList.toggle("show", !!U.available && U.state === "idle");
@@ -809,6 +830,67 @@ $("views").querySelectorAll("button").forEach(b => b.onclick = () => {
   $("liveV").hidden = !live; $("mid").classList.toggle("islive", live);
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && R.sel && !document.querySelector(".back.show")) $("suDone").onclick(); });
+
+// ---------------------------------------------------------------- Telegram
+const T = { open: false, sig: "", busy: false, no: "" };  // no: why the pasted code didn't work
+const PLANE = `<svg viewBox="0 0 24 24"><path fill="currentColor" d="M21.6 3.6 2.7 10.9c-1 .4-.95 1.75.05 2.05l4.6 1.45 1.8 5.55c.25.8 1.25 1 1.8.4l2.55-2.6 4.75 3.5c.65.45 1.55.1 1.7-.7L23 4.85c.15-.9-.65-1.6-1.4-1.25zM9.6 14.9l-.35 3.2-1.2-4.1 9.9-6.6z"/></svg>`;
+const TG = [
+  ["raid", "Raid alarm", "Three messages in a row when your base is under attack or another player knocks you out, while the bot is running"],
+  ["problems", "Problems", "You dropped out of the server, the bot stopped or is stuck, a door may be open, storage full"],
+  ["summary", "Summary", "How much it farmed, and when it stops"],
+  ["control", "Control from the phone", "Start, pause and stop the bot in the chat. Off: you can only look"],
+];
+function drawPhone(p) {
+  if (!p) return;
+  last.phone = p;
+  const sig = JSON.stringify([p, T.open, T.no]);
+  if (sig === T.sig) return;  // (not while somebody is typing in it)
+  T.sig = sig;
+  const chip = { off: ["dim", "Not connected"], pair: ["or", "Almost there"], on: ["gr", "Connected"] }[p.step];
+  const sub = p.step === "on" ? `<b>@${esc(p.bot)}</b> writes to ${esc(p.who)}` : "Get a message on your phone when you're being raided or something goes wrong, and look in on the bot from anywhere. Free.";
+  const qr = what => `<img alt="Code to scan with your phone" src="/api/qr.png?t=${TOKEN}&what=${what}&v=${p.code || 0}" onerror="this.parentNode.classList.add('noqr')">`;
+  let body = "";
+  if (p.step === "off" && !T.open) body = `<div class="btnrow"><button type="button" class="lime" data-tg="show">Connect Telegram</button></div>`;
+  else if (p.step === "off") body = `<div class="tgb">${qr("botfather")}<ol class="steps">
+      <li><span>Scan the code or press <button type="button" data-tg="father">Open BotFather</button>. That's Telegram's own bot for making bots.</span></li>
+      <li><span>Send it <code>/newbot</code>. Pick any name, then a username that ends in <b>bot</b>, like <code>sam_farm_bot</code>.</span></li>
+      <li><span>Copy its last message, <b>the one with the long code</b>, and paste all of it here:
+        <span class="tgin"><input id="tgCode" autocomplete="off" spellcheck="false" placeholder="Paste here" aria-label="BotFather's message"><button type="button" class="lime" data-tg="connect">Connect</button></span>${T.no ? `<span class="tgno">${esc(T.no)}</span>` : ""}</span></li>
+    </ol></div>
+    <p class="fine">Easiest with Telegram open on this PC (the app or web.telegram.org), so you can copy and paste. The code is like a password: don't show it to anybody. It stays on this PC.</p>`;
+  else if (p.step === "pair") body = `<div class="tgb">${qr("bot")}<ol class="steps">
+      <li><span>Scan the code with your phone or press <button type="button" class="lime" data-tg="bot">Open my bot</button></span></li>
+      <li><span>Press <b>Start</b> at the bottom of the chat. That's all!</span></li>
+      <li><span>It asks for 6 letters? Send it <code>${p.code}</code></span></li>
+    </ol></div>
+    <div class="lrow"><span class="sub"><span class="dot wait"></span>Waiting for you to press Start…</span><button type="button" data-tg="off">Use another bot</button></div>`;
+  else body = `<div class="tgs">` + TG.map(([k, l, h]) => `<label class="chk"><input type="checkbox" data-tk="${k}" ${p[k] ? "checked" : ""}><span><span class="l">${l}</span><span class="h">${h}</span>`
+      + (k === "summary" && p.summary ? `<span class="seg">${[1, 3, 6, 12].map(n => `<button type="button" data-th="${n}" aria-pressed="${n === p.every_h}">${n === 1 ? "Every hour" : n + " h"}</button>`).join("")}</span>` : "") + `</span></label>`).join("")
+    + `</div><div class="btnrow"><button type="button" data-tg="test">Send a test</button><button type="button" class="warn" data-tg="off">Disconnect</button><span class="fine">Works while this app is open and the PC is on.</span></div>`;
+  const typed = $("tgCode") ? $("tgCode").value : "";
+  $("tg").innerHTML = `<div class="tgh"><i>${PLANE}</i><span><span class="sect">Telegram</span><span class="sub" style="display:block;margin-top:3px">${sub}</span></span><span class="chip ${chip[0]}">${chip[1]}</span></div>`
+    + (p.error ? `<div class="err show">${esc(p.error)}</div>` : "") + body;
+  if ($("tgCode")) { $("tgCode").value = typed; $("tgCode").onkeydown = e => { if (e.key === "Enter") tgDo("connect"); }; }
+  $("tg").querySelectorAll("[data-tg]").forEach(b => b.onclick = () => tgDo(b.dataset.tg));
+  $("tg").querySelectorAll("[data-tk]").forEach(c => c.onchange = () => tgSend({ do: "set", [c.dataset.tk]: c.checked }));
+  $("tg").querySelectorAll("[data-th]").forEach(b => b.onclick = e => { e.preventDefault(); tgSend({ do: "set", every_h: +b.dataset.th }); });
+}
+async function tgSend(d, say) {
+  if (T.busy) return;
+  T.busy = true;
+  try { const r = await api("/api/phone", d); T.sig = ""; drawPhone(r.phone); if (say || !r.ok) toast(r.msg, !r.ok); return r; }
+  catch { toast("The app didn't answer", true); }
+  finally { T.busy = false; }
+}
+async function tgDo(what) {
+  if (what === "show") { T.open = true; drawPhone(last.phone); $("tgCode").focus(); return; }
+  if (what === "father") return tgSend({ do: "open", what: "botfather" });
+  if (what === "bot") return tgSend({ do: "open", what: "bot" });
+  if (what === "test") return tgSend({ do: "test" }, true);
+  if (what === "connect") { if (!$("tgCode").value.trim()) return toast("Paste BotFather's message first", true); const r = await tgSend({ do: "connect", code: $("tgCode").value }, true); T.no = r && !r.ok ? r.msg : ""; return drawPhone(last.phone); }
+  if (last.phone.step === "on" && !await ask("Disconnect Telegram?", "The farm bot stops writing to you. You can connect it again any time.", "Disconnect")) return;
+  T.open = true; tgSend({ do: "disconnect" }, last.phone.step === "on");
+}
 
 async function poll() {
   const n = R.gen;

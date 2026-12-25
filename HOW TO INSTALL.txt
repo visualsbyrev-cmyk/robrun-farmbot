@@ -32,6 +32,9 @@ If it keeps walking to the wrong places: Base > Forget my base.
 Safes or Large Nightstands in your house? In the app: Base > House safes > Turn on. The bot knows the way and closes every door.
 (Needs the house, not the trailer.)
 
+Messages on your phone (free)? In the app: Settings > Telegram > Connect Telegram, and follow the steps.
+You get a raid alarm, a message when something goes wrong, and buttons to check, start and stop the bot.
+
 Something went wrong? In the app: Farm > Send report. It sends the logs and the last minutes of game screenshots
 to the bot's developer. Nothing is ever sent by itself.
 

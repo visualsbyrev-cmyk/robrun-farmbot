@@ -20,6 +20,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import phone
 import runfiles
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -187,13 +188,17 @@ class Bot:
     def control(self, cmd):
         open(CONTROL, "w").write(cmd)
 
-    def stop(self, wait=6.0):
+    def stop(self, wait=6.0, door_wait=30.0):
+        """Ask it to stop, and end it if it doesn't. If it stands in an open door it closes that first (hotkey.py), which
+        can take 25 s: until 1.9.8 it was ended after 6, and the door stayed open."""
         if not self.running():
             return
         self.control("stop")
         t0 = time.time()
         while self.running() and time.time() - t0 < wait:
             time.sleep(0.1)
+            if wait < door_wait and "closing the open door first" in read(LOG)[-2000:]:
+                wait = door_wait
         if self.running():
             self.proc.kill()
 
@@ -260,6 +265,7 @@ FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest f
     (r"base: \d+ saved spots didn't fit", lambda m: "Removed saved spots that don't fit this base", "info"),
     (r"home: outside the grow room", lambda m: "Wandered out of the grow room, walking back", "warn"),
     (r"gave up|couldn't get back|couldn't reach", lambda m: "Got stuck, trying again", "warn"),
+    (r"YOUR BASE IS UNDER ATTACK", lambda m: "Your base is under attack!", "bad"),
     (r"\*\*\* (.+) \*\*\*", lambda m: m[1], "info"),
     (r"Selected hwnd \d+: 'ROB RUN'", lambda m: "Found the ROB RUN window", "good"),
     (r"WindowPilot engine: ready|engine: already running", lambda m: "Input engine ready", "info"),
@@ -288,6 +294,39 @@ def read(path):
         return ""
 
 
+def count_harvests(log):
+    return len(re.findall(r">>> harvest \d+/", log))
+
+
+def run_state(log, err):
+    """(stopped / starting / farming / paused, why it stopped by itself or None)."""
+    lines, running, paused = log.splitlines(), BOT.running(), False
+    for ln in reversed(lines):
+        if "Paused from the app" in ln or "Pause key: paused" in ln:
+            paused = True
+            break
+        if "Resumed from the app" in ln or "Pause key: resumed" in ln:
+            break
+    if running:
+        return "paused" if paused else ("starting" if "screens saved to" not in log else "farming"), None
+    error = None
+    code = None if BOT.proc is None else BOT.proc.poll()
+    if code not in (None, 0):
+        # The bot's own explanations (SystemExit) can be buried inside an asyncio exception-group report:
+        # look for them anywhere first, then fall back to the last real error line.
+        why = re.findall(r"SystemExit: (.+)", err)
+        if why:
+            error = why[-1].strip()[:300]
+        else:
+            lines = [l.strip(" |+") for l in err.splitlines() if l.strip(" |+")]
+            errs = [l for l in lines if re.match(r"^[A-Za-z_.]*(Error|Exception|Exit)\b.*:", l) or not l.startswith(("File ", "Traceback", "^", "~"))]
+            msg = errs[-1] if errs else f"The bot stopped unexpectedly (exit code {code})."
+            error = re.sub(r"^[\w.]*(Error|Exception|Exit\w*): ", "", msg)[:300]
+        if "not 16:9" in error:
+            error += " (Stretched resolutions aren't supported: use your monitor's normal 16:9 resolution while botting.)"
+    return "stopped", error
+
+
 def status():
     log, err = read(LOG), read(ERR)
     lines = log.splitlines()
@@ -305,36 +344,11 @@ def status():
                 if not feed or feed[-1]["text"] != e["text"]:  # one line per event
                     feed.append(e)
                 break
-    harvests = len(re.findall(r">>> harvest \d+/", log))
+    state, error = run_state(log, err)
+    running = state != "stopped"
+    harvests = count_harvests(log)
     deposits = len(re.findall(r"deposited \(\d+ clicks\)", log))
     free = re.findall(r"'free': (\d+), 'usable': (\d+)", log)
-    running = BOT.running()
-    paused = False
-    for ln in reversed(lines):
-        if "Paused from the app" in ln or "Pause key: paused" in ln:
-            paused = True
-            break
-        if "Resumed from the app" in ln or "Pause key: resumed" in ln:
-            break
-    if running:
-        state = "paused" if paused else ("starting" if "screens saved to" not in log else "farming")
-    else:
-        state = "stopped"
-    error = None
-    code = None if BOT.proc is None else BOT.proc.poll()
-    if not running and code not in (None, 0):
-        # The bot's own explanations (SystemExit) can be buried inside an asyncio exception-group report:
-        # look for them anywhere first, then fall back to the last real error line.
-        why = re.findall(r"SystemExit: (.+)", err)
-        if why:
-            error = why[-1].strip()[:300]
-        else:
-            lines = [l.strip(" |+") for l in err.splitlines() if l.strip(" |+")]
-            errs = [l for l in lines if re.match(r"^[A-Za-z_.]*(Error|Exception|Exit)\b.*:", l) or not l.startswith(("File ", "Traceback", "^", "~"))]
-            msg = errs[-1] if errs else f"The bot stopped unexpectedly (exit code {code})."
-            error = re.sub(r"^[\w.]*(Error|Exception|Exit\w*): ", "", msg)[:300]
-        if "not 16:9" in error:
-            error += " (Stretched resolutions aren't supported: use your monitor's normal 16:9 resolution while botting.)"
     # what it's doing right now: the last meaningful line
     doing = ""
     for ln in reversed(lines):
@@ -369,6 +383,7 @@ def status():
         "settings": load_settings(), "defaults": DEFAULTS, "farm": farm_info(), "farm2": farm_info(2) if load_settings()["two_farms"] else None,
         "update": {k: UPDATE[k] for k in ("current", "latest", "available", "notes", "page", "state",
                                           "error", "installed")},
+        "phone": PHONE.public(),
     }
 
 
@@ -479,7 +494,7 @@ def bug_report(note="", who=""):
         facts["game"] = facts["game"] or f"{type(e).__name__}: {e}"
     wp = read(os.path.join(os.path.expanduser("~"), ".windowpilot", "token")).strip()
     with tempfile.TemporaryDirectory() as tmp:
-        path = bugreport.make(HERE, facts, secrets=(TOKEN, wp), out_dir=tmp)
+        path = bugreport.make(HERE, facts, secrets=(TOKEN, wp, *PHONE.secrets()), out_dir=tmp)
         try:
             rid = bugreport.send(path, UPDATE["current"])
             return True, f"Report sent, thank you! (number {rid})"
@@ -588,7 +603,8 @@ def safe_frames_saved():
     return [f for _, f in sorted(found)]
 
 
-def latest_frame():
+def latest_frame(max_age=None):
+    """The bot's newest picture of the game (jpg), if it's not older than `max_age` seconds."""
     dirs = sorted(d for d in glob.glob(os.path.join(RUNS, "2*")) if os.path.isdir(d))
     if not dirs:
         return None
@@ -596,6 +612,8 @@ def latest_frame():
     fs = sorted(glob.glob(os.path.join(dirs[-1], "*.jpg")), key=lambda f: runfiles.frame_number(os.path.basename(f)))
     for f in reversed(fs[-3:]):  # newest may still be being written
         try:
+            if max_age is not None and time.time() - os.path.getmtime(f) > max_age:
+                return None
             if os.path.getsize(f) > 1000:
                 return open(f, "rb").read()
         except OSError:
@@ -809,6 +827,148 @@ def install_update():
         return False, UPDATE["error"]
 
 
+# ---------------------------------------------------------------- Telegram (phone.py)
+WORTH = {"uncommon": 4000, "epic": 6000, "legendary": 8000}  # $ a bag, as on the page
+
+
+def table_worth():
+    """$ an average harvest brings, from the bushes on the Farm page: the same sum as "This session" on the page."""
+    import farmsetup
+    each = []
+    for path in [None] + ([farmsetup.PATH2] if load_settings()["two_farms"] else []):
+        f = farmsetup.load(path)
+        for t in f["tables"].values():
+            if any(t["pots"]):
+                each.append(sum(WORTH.get(k, 0) for k in t["pots"]) * (3 + (0.75 if f["reservoir"] else 0)))
+    return sum(each) / len(each) if each else 72000
+
+
+def snapshot(path):
+    """A picture of the game window as it is now, into `path` (runs in its own process, like capture_storage_spot)."""
+    import capture
+    import cv2
+    import win32gui
+    h = win32gui.FindWindow(None, "ROB RUN")
+    if not h:
+        return "ROB RUN isn't open."
+    if win32gui.IsIconic(h):
+        return "ROB RUN is minimized, so there's no picture."
+    got = capture.WindowCapture(h).grab_detection_frame()
+    if got is None:
+        return "Couldn't take a picture of the game."
+    cv2.imwrite(path, got[0], [cv2.IMWRITE_JPEG_QUALITY, 85])
+    return ""
+
+
+class PhoneApp:
+    """What phone.py may ask of the app and do with it."""
+    def __init__(self):
+        self.at = (None, 0)  # which run's log was read, and how far
+
+    def run(self):
+        return BOT.started, BOT.running()
+
+    def log(self):
+        run, pos = self.at
+        if run != BOT.started:
+            run, pos = BOT.started, 0
+        try:
+            with open(LOG, "rb") as f:
+                f.seek(pos)
+                new = f.read()
+        except OSError:
+            new = b""
+        new = new[:new.rfind(b"\n") + 1]  # whole lines
+        self.at = (run, pos + len(new))
+        return new.decode("utf-8", "ignore").replace("\r", "")
+
+    def state(self):
+        return run_state(read(LOG), "")[0]
+
+    def facts(self):
+        import importlib
+        import learned
+        importlib.reload(learned)
+        log, sched = read(LOG), schedule_info() or {}
+        state, error = run_state(log, read(ERR))
+        n = count_harvests(log)
+        return {"state": state, "error": error, "mode": BOT.mode, "harvests": n, "earned": round(n * table_worth()),
+                "uptime": time.time() - BOT.started if BOT.started else 0, "storage": safe_value(storages()),
+                "next_s": sched.get("next_s"), "grow_min": sched.get("grow_min")}
+
+    def picture(self):
+        path = os.path.join(RUNS, "_phone.jpg")
+        try:
+            r = subprocess.run([PY, "-c", "import app,sys; print(app.snapshot(sys.argv[1]))", path], cwd=HERE, capture_output=True,
+                               text=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            why = r.stdout.strip() if r.returncode == 0 else "Couldn't take a picture of the game."
+            if why:
+                return None, why
+            with open(path, "rb") as f:
+                return f.read(), None
+        except (OSError, subprocess.TimeoutExpired):
+            return None, "Couldn't take a picture of the game."
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    def last_picture(self):
+        return latest_frame(60)
+
+    def cant_start(self):
+        if not load_settings()["keys_set"]:
+            return "Press Start once in the app on your PC first: it asks for your keys."
+        if game_window() == "not open":
+            return "ROB RUN isn't open on your PC, so the bot can't start."
+        return None
+
+    def start(self):
+        return BOT.start()
+
+    def pause(self):
+        BOT.control("pause")
+
+    def resume(self):
+        BOT.control("run")
+
+    def stop(self):
+        threading.Thread(target=BOT.stop, daemon=True).start()
+
+
+PHONE = phone.Phone(os.path.join(HERE, "telegram.json"), PhoneApp())
+
+
+def qr_png(text):
+    """A QR code to scan with the phone."""
+    import cv2
+    q = cv2.QRCodeEncoder_create().encode(text)
+    q = cv2.copyMakeBorder(cv2.resize(q, None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST), 24, 24, 24, 24,
+                           cv2.BORDER_CONSTANT, value=255)
+    return cv2.imencode(".png", q)[1].tobytes()
+
+
+def phone_do(d):
+    """The Telegram card's buttons. (ok, message)."""
+    do = d.get("do")
+    if do == "connect":
+        return PHONE.connect(d.get("code", ""))
+    if do == "disconnect":
+        PHONE.disconnect()
+        return True, "Telegram disconnected"
+    if do == "test":
+        return PHONE.test()
+    if do == "open":
+        import webbrowser
+        webbrowser.open(PHONE.link(d.get("what")))
+        return True, ""
+    if do == "set":
+        PHONE.change(d)
+        return True, "Saved"
+    return False, "?"
+
+
 # ---------------------------------------------------------------- web server
 last_poll = [time.time()]
 
@@ -874,6 +1034,11 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/safe.png":
             b = safe_crop()
             return self.send(200, b, "image/png") if b else self.send(404, {})
+        if p == "/api/qr.png":
+            try:
+                return self.send(200, qr_png(PHONE.link("bot" if "what=bot" in self.path else "botfather")), "image/png")
+            except Exception:  # a copy without the picture modules: the button next to it does the same
+                return self.send(404, {})
         if p == "/api/log":
             return self.send(200, {"log": read(LOG)[-20000:], "err": read(ERR)[-4000:]})
         self.send(404, {})
@@ -971,6 +1136,9 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 ok, msg = False, f"Couldn't make the report: {e}"
             return self.send(200, {"ok": ok, "msg": msg})
+        if p == "/api/phone":
+            ok, msg = phone_do(data)
+            return self.send(200, {"ok": ok, "msg": msg, "phone": PHONE.public()})
         if p == "/api/forget_base":
             if BOT.running():
                 return self.send(200, {"ok": False, "msg": "Stop the bot first."})
@@ -1087,6 +1255,7 @@ def main():
     OVERLAY.url = url.rstrip("/")
     OVERLAY.sync()
     threading.Thread(target=update_loop, daemon=True).start()
+    PHONE.begin()
     try:
         import webview  # pywebview: a borderless window with our own title bar
     except ImportError:
@@ -1116,7 +1285,11 @@ def main():
             while time.time() - last_poll[0] < 30:
                 time.sleep(5)
     OVERLAY.stop()
+    was_running = BOT.running()
     BOT.stop()
+    if was_running:  # the last word on the phone: nobody watches the farm any more
+        PHONE.look()
+        PHONE.flush()
     srv.shutdown()
 
 

@@ -151,6 +151,26 @@ class Bot:
     AT_MENU = ("The game isn't in your server any more (it went back to its start menu), so the bot stopped. Join your server "
                "again, walk to your grow room, then press Start farming again.")
     no_map = (0, 0.0)  # pictures in a row without a minimap reading, and when the last good one was
+    attacked = 0.0     # when the game last said that the base is under attack
+
+    def raid_notice(self, img):
+        """Write it down when the game says that the base is under attack: the app shows it, and rings the player's phone."""
+        if inventory.under_attack(img):
+            if time.time() - self.attacked > 30:  # (one notice is in several pictures)
+                print("\n*** YOUR BASE IS UNDER ATTACK ***", flush=True)
+            self.attacked = time.time()
+
+    async def rest(self, secs):
+        """Stand still for `secs`, with an eye on that notice: it's gone again after a few seconds."""
+        t_end, took = time.time() + secs, 0.0
+        while (left := t_end - time.time()) > 0:
+            await asyncio.sleep(min(left, max(2.0, 8 * took)))
+            if self.cap is not None and not hotkey.paused.is_set() and time.time() < t_end:
+                t0 = time.time()
+                got = await asyncio.to_thread(self.cap.grab_detection_frame, (BASE_W, BASE_H))
+                took = time.time() - t0
+                if got is not None:
+                    self.raid_notice(got[0])
 
     async def see(self, tag="", plants=True, walking=False):
         """One screenshot: (picture, icons and menus in it). plants=False: don't look for those (takes longer than the
@@ -193,6 +213,7 @@ class Bot:
         self.shot = path
         self.frames.saved(path)
         self._t("save_frame", t0)
+        self.raid_notice(img)
         if inventory.error_screen(img):
             raise SystemExit("The game lost its connection to the server and shows an error screen, so the bot stopped. "
                              "Restart ROB RUN, walk to your grow room, then press Start farming again.")
@@ -1746,7 +1767,7 @@ class Bot:
         t_end = time.time() + seconds
         while time.time() < t_end:
             left = t_end - time.time()
-            await asyncio.sleep(min(10.0 if left > 22 else 2.0, max(0.0, left)))
+            await self.rest(min(10.0 if left > 22 else 2.0, max(0.0, left)))
             if time.time() >= t_end:
                 break
             if t_end - time.time() > 20:
