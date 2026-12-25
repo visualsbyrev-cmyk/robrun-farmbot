@@ -520,7 +520,7 @@ class Phone:
         no = self.app.cant_start()
         if no:
             return self.say(no, self.keyboard())
-        self.ask("start", "Start farming? Your character has to be in your base: the bot walks to the grow room by itself.",
+        self.ask("start", "Start farming? Your character has to be in your grow room.",
                  {"text": "▶️ Start", "callback_data": "start", "style": "success"}, {"text": "📷 Look first", "callback_data": "look"},
                  {"text": "✖️ No", "callback_data": "no"})
 

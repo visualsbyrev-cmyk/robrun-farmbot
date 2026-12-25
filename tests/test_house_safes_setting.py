@@ -43,6 +43,11 @@ class TestHouseSafesSetting(unittest.TestCase):
         self.assertIn("--grow-room-only", app.bot_args(s))
         self.assertNotIn("--grow-room-only", app.bot_args({**s, "house_safes": True}))
 
+    def test_out_of_the_bedroom_only_when_its_on(self):
+        s = dict(app.DEFAULTS)
+        self.assertNotIn("--bedroom-walk", app.bot_args(s))
+        self.assertIn("--bedroom-walk", app.bot_args({**s, "bedroom_walk": True}))
+
 
 if __name__ == "__main__":
     unittest.main()

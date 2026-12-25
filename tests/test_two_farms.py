@@ -202,7 +202,10 @@ class TestTwoFarms(unittest.TestCase):
 
     def test_starting_in_the_bedroom(self):
         """Where the player wakes up after joining, with house safes off."""
-        w = self.night(TwoFarms(95, (-21.95, 5.48), grow=44.5 * MIN, seed=8, hours=2))
+        w = self.night(TwoFarms(95, (-21.95, 5.48), grow=44.5 * MIN, seed=8, hours=2))  # as it comes: left to the player
+        self.assertIn("Your character is in the bedroom", self.why)
+        self.assertEqual((w.trips, w.harvests), ([], []))
+        w = self.night(TwoFarms(95, (-21.95, 5.48), grow=44.5 * MIN, seed=8, hours=2), bedroom_walk=True)
         self.assertEqual(self.why, "morning", self.said[-3000:])
         self.assertEqual([x[1] for x in w.trips][:6], [f"{a} {d}" for d in ("bedroom door", "front door", DOOR) for a in ("open", "shut")])
         self.assertGreater(self.farm_rows(1), 6)
@@ -210,7 +213,7 @@ class TestTwoFarms(unittest.TestCase):
 
     def test_only_walk_to_the_grow_room(self):
         for seed, (at, n) in enumerate((((-23.42, 5.48), 1), ((-13, -2.7), 1), ((10, 1.5), 1), ((11.8, 21.6), 2), ((-17, 5), 1), ((23.4, 4.5), 1), ((17.6, 15.4), 1), ((17.6, 15.4), 2))):
-            w = self.night(TwoFarms(95, at, grow=44.5 * MIN, seed=40 + seed, hours=2, ready_in=0, start=n), walk_home=True)
+            w = self.night(TwoFarms(95, at, grow=44.5 * MIN, seed=40 + seed, hours=2, ready_in=0, start=n), walk_home=True, bedroom_walk=True)
             self.assertEqual(self.why, "finished", self.said[-3000:])
             self.assertIn(f"in the grow room of farm {n}, every door is shut", self.said)
             self.assertEqual((w.no, w.harvests, 10 < w.pos[0] < 22 and 10.8 < w.pos[1] < 24), (n, [], True), w.pos)

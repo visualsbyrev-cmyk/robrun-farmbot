@@ -325,13 +325,33 @@ class TestHouseTrip(unittest.TestCase):
             learned._D.clear()
             learned._D.update({"base_dir": w.d % 360, "angle_samples": [w.d % 180] * 20})
             bot, out = Bot(w), io.StringIO()
-            bot.grow_room_only = bool(k % 2)
+            bot.grow_room_only, bot.bedroom_walk = bool(k % 2), True
             with contextlib.redirect_stdout(out):
                 ok = asyncio.run(bot.go_home())
             self.said = out.getvalue()
             self.assertTrue(ok, f"{at}\n{self.said}")
             self.safe_and_home(w, at)
             self.assertEqual(w.log, [f"{x} {d}" for d in ("bedroom door", "front door", "grow room door") for x in ("open", "shut")])
+
+    def test_the_bedroom_is_left_to_the_player(self):
+        """Switched off (as it comes): it says so and touches no door. From the living room next to it: home as ever."""
+        for k, at in enumerate(((-21.95, 5.48), (-23.42, 5.48), (-21.2, 4.0), (-24.8, 4.2))):
+            self.w = w = World(77 * k, at, seed=k)
+            learned._D.clear()
+            learned._D.update({"base_dir": w.d % 360, "angle_samples": [w.d % 180] * 20})
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "in the bedroom"):
+                asyncio.run(Bot(w).go_home())
+            self.assertEqual((w.log, tuple(w.pos)), ([], at))
+        for k in range(6):
+            at = ((-18.7, 6.9), (-19.45, 8.1), (-19.1, 3.2))[k % 3]
+            self.w = w = World(77 * k, at, seed=k)
+            learned._D.clear()
+            learned._D.update({"base_dir": w.d % 360, "angle_samples": [w.d % 180] * 20})
+            bot, out = Bot(w), io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertTrue(asyncio.run(bot.go_home()), at)
+            self.said = out.getvalue()
+            self.safe_and_home(w, at)
 
     def test_the_living_room_is_not_the_bedroom(self):
         for at in ((-18.7, 6.9), (-19.45, 8.1), (-19.45, 9.3), (-19.1, -2.6), (-20.4, -2.6)):

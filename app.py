@@ -45,6 +45,7 @@ DEFAULTS = {
     "fast_harvest": True,     # move on as soon as a harvest finishes
     "house_safes": False,     # carry the weed to the house's safes when the grow room's storage and the bag are full
     "two_farms": False,       # farm the second grow farm in the compound as well
+    "bedroom_walk": False,    # not on the page: walk out of the bedroom too, and show "Walk to grow room". Only simulated so far
     "idle_bank": True,        # deposit into the safe while waiting
     "visit_tables": True,     # walk round the tables when no ready icon is in view
     "overlay": True,          # small in-game strip showing what the bot is doing
@@ -134,6 +135,8 @@ def bot_args(s, extra=()):
         a.append("--grow-room-only")
     if s["two_farms"]:
         a += ["--farms", "2"]
+    if s["bedroom_walk"]:
+        a.append("--bedroom-walk")
     if not s["idle_bank"]:
         a.append("--no-idle-bank")
     if not s["visit_tables"]:

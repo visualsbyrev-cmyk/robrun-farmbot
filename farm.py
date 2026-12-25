@@ -2231,6 +2231,7 @@ class Bot:
         return False
 
     grow_room_only = False
+    bedroom_walk = False   # out of the bedroom by itself: only simulated so far, so off until it was seen in the real game
     look_only = False       # --check-house: open every storage in the house, put nothing in
     no_rush = False  # a deposit in downtime: if the storage can't be opened now, farm on and try again later
 
@@ -2617,6 +2618,11 @@ class Bot:
         if p is None:
             self.outside = False
             return False
+        bedroom = learned.bedroom_door() if at is None and learned.in_bedroom(p) else None
+        if bedroom and not self.bedroom_walk:
+            self.outside = False
+            raise SystemExit("Your character is in the bedroom, and the bot can't walk out of there by itself yet. Walk to your "
+                             "grow room, shut the doors behind you, then press Start farming again.")
         k = self.where_on_route(route, p) if at is None else at
         self.trip_ref = p
         await self.level_camera()
@@ -2624,7 +2630,6 @@ class Bot:
         # house, read as just outside). So with a door close by, first try it as if we're on its far side:
         # that only does anything if its DOOR prompt is in view from there. If it fails, we weren't.
         near = self.door_near(route, p) if at is None else None
-        bedroom = learned.bedroom_door() if at is None and learned.in_bedroom(p) else None
         if bedroom:  # just joined the server: the way starts at the living room's side of that door
             print("  route: in the bedroom, out through its door first")
             k = basemap.BEDROOM_JOINS
@@ -2890,6 +2895,7 @@ async def main(a):
                 await s.initialize()
                 bot = Bot(s, log_dir)
                 bot.grow_room_only = getattr(a, "grow_room_only", False)
+                bot.bedroom_walk = getattr(a, "bedroom_walk", False)
                 bot.farms = getattr(a, "farms", 1)
                 bot.min_free = a.min_free
                 KEYMAP.update({"w": a.key_forward, "s": a.key_back, "a": a.key_left, "d": a.key_right,
@@ -3399,6 +3405,7 @@ if __name__ == "__main__":
     ap.add_argument("--tour-every", type=float, default=300, help="seconds between table tours when idle")
     ap.add_argument("--grow-room-only", action="store_true", help="Stop when grow room storage fills, ignoring all house routes")
     ap.add_argument("--farms", type=int, choices=(1, 2), default=1, help="2: farm the second grow farm in the compound as well")
+    ap.add_argument("--bedroom-walk", action="store_true", help="walk out of the bedroom too (not tried in the real game yet)")
     ap.add_argument("--walk-home", action="store_true", help="walk to the grow room from anywhere in the base, and stop there")
     ap.add_argument("--farm-test", action="store_true", help="test: go to the other grow farm and back")
     ap.add_argument("--no-idle-bank", action="store_true", help="don't deposit into the safe during downtime")

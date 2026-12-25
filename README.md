@@ -46,9 +46,8 @@ minute when that table is ready, whatever Fan, Water Pump or UV Lamp you have. T
 ready next. If it ever can't find your storage, stop the bot, stand right in
 front of it so its prompt shows, and press **Base > Show it my storage**.
 
-**Start from anywhere in your base.** In the yard or in your house (the bedroom where you wake up, the living room, the
-garage) the bot walks to the grow room first and shuts every door behind it. **Walk to grow room** does only that, without
-farming. (Not from inside a trailer: walk out of it first.)
+**Not in your grow room?** From the yard, the living room or the garage the bot walks there first and shuts every door
+behind it. From the bedroom where you wake up, or from a trailer, walk out yourself first.
 
 **Safes or nightstands in your house?** Turn on **Base > House safes**. When the grow room's storage **and** the
 bag are full, the bot takes the weed there: two places in the living room, five in the garage. Nothing to record or set up: every house is built the same, so it
