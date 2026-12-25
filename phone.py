@@ -161,7 +161,7 @@ class Watch:
     def reset(self, now=None):
         self.said, self.on_purpose, self.rest = set(), None, ""
         self.last_harvest = self.last_summary = now if now is not None else time.time()
-        self.counted, self.earned, self.stuck_told, self.raid = 0, 0, False, False
+        self.counted, self.earned, self.stuck_told, self.raid, self.over = 0, 0, False, False, None
 
     def once(self, key, text):
         if key in self.said:
@@ -175,6 +175,8 @@ class Watch:
         for ln in lines:
             if "YOUR BASE IS UNDER ATTACK" in ln:
                 self.raid = True  # look() rings the alarm
+            elif m := re.search(r"raid: no new attack for (\d+) min", ln):
+                self.over = f"✅ No new attack for {m[1]} minutes. The bot goes on as usual."
             elif ">>> harvest " in ln:
                 self.last_harvest, self.stuck_told = now, False
             elif m := re.search(r"\*\*\* (F8 pressed|Stop pressed in the app|The app was closed)", ln):
@@ -518,7 +520,7 @@ class Phone:
         no = self.app.cant_start()
         if no:
             return self.say(no, self.keyboard())
-        self.ask("start", "Start farming? Your character has to stand in your grow room.",
+        self.ask("start", "Start farming? Your character has to be in your base: the bot walks to the grow room by itself.",
                  {"text": "▶️ Start", "callback_data": "start", "style": "success"}, {"text": "📷 Look first", "callback_data": "look"},
                  {"text": "✖️ No", "callback_data": "no"})
 
@@ -581,7 +583,7 @@ class Phone:
         if self.on() and self.cfg["problems"]:
             self.say(text, self.show_me())
 
-    def alarm(self, now, what="YOU ARE BEING RAIDED!", more="Your base is under attack."):
+    def alarm(self, now, what="YOU ARE BEING RAIDED!", more="Your base is under attack. The bot stays in the farm with the doors shut."):
         """Three messages, one right after the other: the phone has to be heard."""
         if not (self.on() and self.cfg["raid"]) or now - self.rang < RAID_AGAIN_S:
             return
@@ -618,6 +620,10 @@ class Phone:
             if self.watch.raid:
                 self.watch.raid = False
                 self.alarm(now)
+            if self.watch.over:
+                if self.cfg["raid"]:
+                    self.say(self.watch.over, self.keyboard())
+                self.watch.over = None
             if not going:
                 self.told_end = True
                 return self.ended()

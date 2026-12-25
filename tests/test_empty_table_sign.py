@@ -32,6 +32,18 @@ class TestWhoseSign(unittest.TestCase):
         self.assertNotIn(i, s.skip)
         self.assertIsNone(s.planted_after_all(at, -45, [x]))  # one of the farm's tables now: nothing new
 
+    def test_a_table_next_to_it_is_about_to_be_ready(self):
+        """A simulated night: table 2 had just become ripe, and with the position a bit off its sign hung over empty table 3."""
+        at, facing, x, now = (19.35, 18.64), 199.8, 1009, 1e6
+        s = self.times()
+        self.assertEqual(basemap.sign_over(at, facing, x)[0][1] + 1, 3)
+        for due, want in ((9, None), (-30, None), (600, 3)):
+            s.skip = {1, 3, 5}
+            for k in (2, 4, 6):
+                s.tables[k].seen = now + 1000
+            s.tables[2].seen = now + due
+            self.assertEqual(s.planted_after_all(at, facing, [x], now), want, due)
+
     def test_it_may_be_another_tables(self):
         s = self.times(skip=range(1, 7))
         for x in range(0, 1430, 5):

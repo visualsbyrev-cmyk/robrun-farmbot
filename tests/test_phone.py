@@ -374,7 +374,17 @@ class TestMessages(Base):
         self.ph.change({"raid": False})
         self.app.new = "*** YOUR BASE IS UNDER ATTACK ***\n"
         self.ph.look()
+        self.app.new = "  raid: no new attack for 20 min, going on as usual\n"
+        self.ph.look()
         self.assertEqual(len(self.ph.out), 0)
+
+    def test_the_raid_is_over(self):
+        self.app.new = "  raid: no new attack for 20 min, going on as usual\n"
+        self.ph.look()
+        self.says("✅ No new attack for 20 minutes. The bot goes on as usual.")
+        self.ph.look()
+        time.sleep(0.1)
+        self.assertEqual(len(self.tg.sent), 1)
 
     def test_knocked_out(self):
         self.app.st, self.app.n = "stopped", 183

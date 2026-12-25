@@ -75,7 +75,7 @@ def main():
         print("WindowPilot engine: starting...")
         engine = start_engine(tok)
         print("WindowPilot engine: ready")
-    print("Open ROB RUN, stand in your grow room, then keep your hands off. F8 = stop, Pause/Break = pause.\n")
+    print("Open ROB RUN, stand in your base, then keep your hands off. F8 = stop, Pause/Break = pause.\n")
     sys.argv = [os.path.join(HERE, "farm.py")] + (sys.argv[1:] or ["--max-harvests", "500", "--fast-harvest"])
     try:
         import runpy

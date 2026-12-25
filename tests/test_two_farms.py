@@ -200,6 +200,21 @@ class TestTwoFarms(unittest.TestCase):
         self.assertGreater(self.farm_rows(1), 6)
         self.assertGreater(self.farm_rows(2), 3)
 
+    def test_starting_in_the_bedroom(self):
+        """Where the player wakes up after joining, with house safes off."""
+        w = self.night(TwoFarms(95, (-21.95, 5.48), grow=44.5 * MIN, seed=8, hours=2))
+        self.assertEqual(self.why, "morning", self.said[-3000:])
+        self.assertEqual([x[1] for x in w.trips][:6], [f"{a} {d}" for d in ("bedroom door", "front door", DOOR) for a in ("open", "shut")])
+        self.assertGreater(self.farm_rows(1), 6)
+        self.assertGreater(self.farm_rows(2), 3)
+
+    def test_only_walk_to_the_grow_room(self):
+        for seed, (at, n) in enumerate((((-23.42, 5.48), 1), ((-13, -2.7), 1), ((10, 1.5), 1), ((11.8, 21.6), 2), ((-17, 5), 1), ((23.4, 4.5), 1), ((17.6, 15.4), 1), ((17.6, 15.4), 2))):
+            w = self.night(TwoFarms(95, at, grow=44.5 * MIN, seed=40 + seed, hours=2, ready_in=0, start=n), walk_home=True)
+            self.assertEqual(self.why, "finished", self.said[-3000:])
+            self.assertIn(f"in the grow room of farm {n}, every door is shut", self.said)
+            self.assertEqual((w.no, w.harvests, 10 < w.pos[0] < 22 and 10.8 < w.pos[1] < 24), (n, [], True), w.pos)
+
     def test_the_other_door_does_not_open(self):
         """Then back into the farm we came from, and on with that one."""
         w = TwoFarms(95, (17.6, 15.4), grow=44.5 * MIN, seed=7, hours=3)
@@ -303,6 +318,64 @@ class TestTwoFarms(unittest.TestCase):
 
 
 del mid, DOORS
+class RaidBot(TwoBot):
+    """The game says "your base is under attack" at the times in w.raids (s after the start)."""
+    async def see(self, tag="", **kw):
+        r = await super().see(tag, **kw)
+        for t in [t for t in self.w.raids if self.w.t >= self.w.began + t]:
+            self.w.raids.remove(t)
+            self.attacked = self.w.t
+            self.w.attacks.append((self.w.t, len(self.w.crossed), self.w.no))
+        return r
+
+
+class TestRaid(TestTwoFarms):
+    """While a raid is on, no door is opened to go outside."""
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(fn, "NightBot", RaidBot)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def raided(self, w, *raids, **kw):
+        w.began, w.raids, w.attacks = w.t, list(raids), []
+        self.night(w, **kw)
+        self.assertEqual(len(w.attacks), len(raids))
+        for t, _, _ in w.attacks:  # it may be in the yard just then: that one walk is finished
+            during = [c for c in w.crossed if t < c < t + farm.RAID_STAY]
+            self.assertTrue(not during or len(during) == 1 and during[0] - t < 40, (t, during))
+            self.assertFalse([x for x in w.trips if x[1].startswith("open") and t + 40 < x[0] < t + farm.RAID_STAY])
+        return w
+
+    def test_a_raid_between_two_rounds(self):
+        w = self.raided(TwoFarms(95, (17.6, 15.4), grow=30 * MIN, seed=3, hours=4, ready_in=0), 80 * 60, 90 * 60)
+        self.assertEqual(self.why, "morning", self.said[-3000:])
+        self.assertEqual(self.said.count("raid: staying inside"), 1)
+        self.assertEqual(self.said.count("raid: no new attack for 20 min"), 1)
+        t = w.attacks[-1][0] + farm.RAID_STAY
+        self.assertTrue([c for c in w.crossed if t < c < t + 5 * 60], "it never went on")
+        self.assertGreater(self.farm_rows(1), 24)
+        self.assertGreater(self.farm_rows(2), 12)
+
+    def test_a_raid_at_any_moment(self):
+        for seed in range(8):  # among them: on the way to the door, and out in the yard
+            self.raided(TwoFarms(95, (17.6, 15.4), grow=30 * MIN, seed=20 + seed, hours=2.5, ready_in=0), 28 * 60 + seed * 21)
+            self.assertEqual(self.why, "morning", self.said[-3000:])
+
+    def test_everything_full_in_a_raid(self):
+        """Bag and storage full: it waits inside, then goes to the other farm and to the house."""
+        house = tuple(k for k in SAFE_AT if k.startswith("garage"))
+        for seed in range(3):
+            w = TwoFarms(95, (17.6, 15.4), grow=30 * MIN, seed=40 + seed, hours=7, room_for=20, room2=10, house=house, ready_in=0)
+            self.raided(w, *range(50 * 60 + seed * 400, 6 * 3600, 47 * 60), grow_room_only=False)
+            self.assertEqual(self.why, "morning", self.said[-3000:])
+            self.assertTrue([x for x in w.trips if x[1] == "open front door"])
+
+
+for name in [n for n in dir(TestTwoFarms) if n.startswith("test_")]:  # (only its helpers are used here)
+    setattr(TestRaid, name, None)
+
+
 class TestMoneyInEveryStorage(unittest.TestCase):
     """The app showed only the storage opened last: $460k in the second farm, $1.3M in the first one left out."""
 

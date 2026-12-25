@@ -330,7 +330,10 @@ ol.steps b{font-weight:700}
           <button type="button" id="bPause" disabled>Pause</button>
           <button type="button" class="warn" id="bStop" disabled>Stop</button>
         </div>
-        <button type="button" id="bDeposit">Deposit into the safe now</button>
+        <div class="btnrow">
+          <button type="button" id="bWalk" title="From anywhere in your base: the bot walks to your grow room, shuts every door behind it and stops there">Walk to grow room</button>
+          <button type="button" id="bDeposit" title="Puts the weed in your bag into the safe">Deposit now</button>
+        </div>
         <div class="ovrow"><span class="cap">In-game overlay</span><button type="button" id="bOv">Hide</button><button type="button" id="bOvMove">Move</button></div>
       </div>
       <div class="tiles">
@@ -344,7 +347,7 @@ ol.steps b{font-weight:700}
         <ol class="steps">
           <li><span><b>Click your tables</b> and pick what's planted. Two farms? Press <b>+ Farm 2</b>.</span></li>
           <li><span>In game: <b>Borderless Windowed</b>, 16:9.</span></li>
-          <li><span><b>Stand in your grow room</b>, press Start.</span></li>
+          <li><span><b>Press Start</b> in your base. The bot walks to your grow room.</span></li>
           <li><span><b>Hands off.</b> <kbd>F8</kbd> stops, <kbd>Pause</kbd> pauses, in game too.</span></li>
         </ol>
       </div>
@@ -614,7 +617,8 @@ const ST = {
 function render(s) {
   const st = s.state, i = ST[st], running = st !== "stopped";
   $("state").textContent = running && st === "farming" && s.mode === "deposit" ? "Depositing"
-    : running && st === "farming" && s.mode === "storage" ? "Safe trip" : i.word;
+    : running && st === "farming" && s.mode === "storage" ? "Safe trip"
+    : running && st === "farming" && s.mode === "walk" ? "Walking" : i.word;
   $("state").className = "tbig " + (st === "farming" || st === "starting" ? "run" : st === "paused" ? "pause" : "");
   $("bar").className = "hbar " + (st === "farming" || st === "starting" ? "run" : st === "paused" ? "pause" : "");
   $("chip").className = "chip " + i.chip[0]; $("chip").textContent = i.chip[1];
@@ -641,7 +645,7 @@ function render(s) {
   $("vT").textContent = fmtTime(s.uptime);
   last.harvests_n = s.harvests; last.rooms = { farm: s.farm, farm2: s.farm2 }; takeRooms(s);
 
-  $("bStart").disabled = running; $("bDeposit").disabled = running;
+  $("bStart").disabled = $("bWalk").disabled = $("bDeposit").disabled = running;
   $("bPause").disabled = !running || st === "starting"; $("bStop").disabled = !running;
   $("bPause").textContent = st === "paused" ? "Resume" : "Pause";
   $("bPause").className = st === "paused" ? "lime" : "";
@@ -925,6 +929,7 @@ function askKeys(path, okMsg) {
   };
 }
 $("bStart").onclick = () => go("/api/start", "Farming started. Hands off the game");
+$("bWalk").onclick = () => go("/api/walk", "Walking to your grow room. Hands off the game");
 $("bDeposit").onclick = () => go("/api/deposit", "Heading to the safe");
 $("bOv").onclick = async () => {
   const on = !(last.settings && last.settings.overlay);

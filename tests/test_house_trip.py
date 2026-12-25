@@ -26,10 +26,12 @@ WALLS = basemap.WALLS + [side for x0, y0, x1, y1 in basemap.ROWS for side in (
     ((10.0, 24.0), (24.9, 24.0)), ((10.0, 10.8), (10.0, 24.0)), ((10.0, 10.8), (22.2, 10.8)),  # the grow room
     ((-11.9, -0.5), (-11.9, 4.3)), ((-11.9, 6.1), (-11.9, 11.0)),                              # the house's front
     ((-22.0, -0.5), (-18.4, -0.5)), ((-16.4, -0.5), (-7.0, -0.5)), ((-7.0, -8.0), (-7.0, -0.5)),  # living room / garage
-    ((-20.6, -0.5), (-20.6, 11.0)), ((-22.0, -8.0), (-22.0, -0.5)), ((-20.6, 11.0), (-11.9, 11.0)),
+    ((-20.6, -0.5), (-20.6, 6.1)), ((-20.6, 7.4), (-20.6, 11.0)), ((-22.0, -8.0), (-22.0, -0.5)), ((-20.6, 11.0), (-11.9, 11.0)),
+    ((-25.5, 3.0), (-20.6, 3.0)), ((-25.5, 3.0), (-25.5, 11.0)), ((-25.5, 11.0), (-20.6, 11.0)),  # the bedroom
+    ((-24.5, 7.6), (-22.2, 7.6)), ((-22.2, 7.6), (-22.2, 11.0)), ((-24.5, 7.6), (-24.5, 11.0)),   # its bed
     ((-15.8, -3.4), (-10.8, -3.4)), ((-15.8, -5.6), (-15.8, -3.4)), ((-10.8, -5.6), (-10.8, -3.4)), ((-15.8, -5.6), (-10.8, -5.6))]  # car
 DOORS = {"grow room door": ((22.7, 8.3), (24.6, 8.3)), "front door": ((-11.9, 4.3), (-11.9, 6.1)),
-         "garage door": ((-18.4, -0.5), (-16.4, -0.5))}
+         "garage door": ((-18.4, -0.5), (-16.4, -0.5)), "bedroom door": ((-20.6, 6.1), (-20.6, 7.4))}
 SAFE_AT = {s["name"]: s["at"] for s in basemap.HOUSE if "safe" in s}
 # 0.8 px wide, 0.5 px deep, a gap of 0.2 px to the next one: their fronts and sides
 WALLS += [w for k, (x, y) in SAFE_AT.items() for w in (
@@ -313,6 +315,29 @@ class TestHouseTrip(unittest.TestCase):
             self.said = out.getvalue()
             self.assertTrue(ok, f"{at}\n{self.said}")
             self.safe_and_home(w, at)
+
+    def test_starts_in_the_bedroom(self):
+        """Where the player wakes up after joining: out through that door as well, also with house safes off."""
+        spots = ((-21.95, 5.48), (-23.42, 5.48), (-21.0, 6.85), (-21.2, 4.0), (-24.8, 4.2), (-21.4, 9.5))
+        for k in range(18):
+            at = spots[k % 6]
+            self.w = w = World(77 * k, at, seed=k)
+            learned._D.clear()
+            learned._D.update({"base_dir": w.d % 360, "angle_samples": [w.d % 180] * 20})
+            bot, out = Bot(w), io.StringIO()
+            bot.grow_room_only = bool(k % 2)
+            with contextlib.redirect_stdout(out):
+                ok = asyncio.run(bot.go_home())
+            self.said = out.getvalue()
+            self.assertTrue(ok, f"{at}\n{self.said}")
+            self.safe_and_home(w, at)
+            self.assertEqual(w.log, [f"{x} {d}" for d in ("bedroom door", "front door", "grow room door") for x in ("open", "shut")])
+
+    def test_the_living_room_is_not_the_bedroom(self):
+        for at in ((-18.7, 6.9), (-19.45, 8.1), (-19.45, 9.3), (-19.1, -2.6), (-20.4, -2.6)):
+            self.assertFalse(basemap.in_bedroom(at))
+        for at in ((-21.0, 6.85), (-21.95, 5.48), (-23.42, 5.48)):
+            self.assertTrue(basemap.in_bedroom(at))
 
     def test_house_safes_off(self):
         self.w = World(0, IN_ROOM[0])

@@ -423,6 +423,16 @@ class TestNight(unittest.TestCase):
         w = self.night(Night(10, (17.6, 15.4), grow=30.2 * MIN, seed=7, hours=5, ready_in=0, day=1), saved=self.saved)
         self.assertGreater(self.rate(w, 30.2 * MIN, skip=1.1), 0.9, self.said[-2500:])
 
+    def test_starts_between_two_ripe_tables(self):
+        """The first harvest is made from where the player stands: of table 3, but it may read like table 4. The bar shows it."""
+        fixed = 0
+        for seed in (7, 17, 23, 36):
+            w = self.night(Night(10, (17.6, 15.4), grow=30.2 * MIN, seed=seed, hours=1.2, ready_in=0))
+            fixed += self.said.count("was the one harvested just before, not table")
+            self.assertEqual(sorted(i for t, i in w.harvests if t < w.t0 + 5 * MIN), [1, 2, 3, 4, 5, 6], self.said[-2500:])
+            self.assertLess(max(w.waits), 4 * MIN, self.said[-2500:])
+        self.assertGreater(fixed, 2)
+
     def test_stands_still_between_rounds(self):
         w = self.night(Night(56, (17.6, 15.4), seed=8, ready_in=0))
         rounds = len(w.harvests) / 6

@@ -263,9 +263,14 @@ FRIENDLY = [  # (pattern, text, kind) -- the activity feed shows these, newest f
     (r"^\s*bag: .*'free': (\d+)", lambda m: f"Bag checked: {m[1]} slots free", "info"),
     (r"base: NEW BASE", lambda m: "New base: starting a fresh map of it", "info"),
     (r"base: \d+ saved spots didn't fit", lambda m: "Removed saved spots that don't fit this base", "info"),
+    (r"route: in the bedroom", lambda m: "In the bedroom: walking to the grow room, shutting every door", "info"),
+    (r"route: on the storage route|out in the yard: going in", lambda m: "Walking to the grow room, shutting every door", "info"),
+    (r"\*\*\* in the grow room(?: of farm (\d))?, every door is shut", lambda m: f"In {'grow farm ' + m[1] if m[1] else 'your grow room'}, every door is shut", "good"),
     (r"home: outside the grow room", lambda m: "Wandered out of the grow room, walking back", "warn"),
     (r"gave up|couldn't get back|couldn't reach", lambda m: "Got stuck, trying again", "warn"),
     (r"YOUR BASE IS UNDER ATTACK", lambda m: "Your base is under attack!", "bad"),
+    (r"raid: staying inside with the doors shut until (\S+)", lambda m: f"Raid: staying inside, doors shut, until {m[1]}", "warn"),
+    (r"raid: no new attack for (\d+) min", lambda m: f"No new attack for {m[1]} min, going on as usual", "good"),
     (r"\*\*\* (.+) \*\*\*", lambda m: m[1], "info"),
     (r"Selected hwnd \d+: 'ROB RUN'", lambda m: "Found the ROB RUN window", "good"),
     (r"WindowPilot engine: ready|engine: already running", lambda m: "Input engine ready", "info"),
@@ -1052,12 +1057,15 @@ class H(BaseHTTPRequestHandler):
         except ValueError:
             data = {}
         p = self.path.split("?")[0]
-        if p in ("/api/start", "/api/deposit", "/api/route_try") \
+        if p in ("/api/start", "/api/walk", "/api/deposit", "/api/route_try") \
                 and not load_settings()["keys_set"]:
             # first Start: the page asks for the player's keybinds, then starts
             return self.send(200, {"ok": False, "need_keys": True, "msg": "Set your keybinds first."})
         if p == "/api/start":
             ok, msg = BOT.start()
+            return self.send(200, {"ok": ok, "msg": msg})
+        if p == "/api/walk":  # to the grow room from anywhere in the base, and stop there
+            ok, msg = BOT.start(["--walk-home"], mode="walk")
             return self.send(200, {"ok": ok, "msg": msg})
         if p == "/api/deposit":
             ok, msg = BOT.start(["--bank-now"], mode="deposit")

@@ -457,6 +457,21 @@ def storage_route():
     return out
 
 
+def bedroom_door():
+    """The door of the room where the player wakes up, in map positions (like the doors of storage_route)."""
+    d = base_dir()
+    if d is None or _farm != 1:
+        return None
+    door = basemap.BEDROOM["door"]
+    return {**{k: [*to_map(door[k][:2], d), _heading(door[k][2] + d)] for k in "ab"}, "at": list(to_map(door["at"], d))}
+
+
+def in_bedroom(p):
+    """p: where the player really stands, on the map."""
+    d = base_dir()
+    return d is not None and _farm == 1 and basemap.in_bedroom(to_building(p, d))
+
+
 def _heading(h):
     return (h + 180) % 360 - 180
 

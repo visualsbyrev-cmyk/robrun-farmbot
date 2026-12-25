@@ -18,6 +18,7 @@ the others go on growing. `last` is when the youngest ones were planted (the las
 
 Times are seconds (time.time()), tables are numbered 1-6.
 """
+import copy
 import json
 import math
 import os
@@ -75,6 +76,7 @@ class RoomTimes:
         self.probe = None     # the table that's checked early this session, until it has shown its grow time
         self.started = time.time()
         self.stood = None     # (table, position, facing, time) of the last harvest
+        self.doubt = None     # (booked on, may have been this one, time, the first one's notes before): harvested between two ripe tables
         self.skip = set()     # tables with nothing planted on them (the second farm, as filled in): never looked at
         self.path = None      # where this timetable is saved
 
@@ -217,7 +219,24 @@ class RoomTimes:
         due = [(m, i) for m, i in free if m < free[0][0] + 0.7 and self.due_time(i) <= t + 90]
         if due and free and self.due_time(free[0][1]) > t + 90:
             return due[0][1]
+        if not hint and len(due) > 1:  # right between two ripe tables, before going to either: the bars will tell (mixed_up)
+            self.doubt = due[0][1], due[1][1], t, copy.deepcopy(self.tables[due[0][1]])
         return free[0][1] if free else fits[0][1] + 1
+
+    def _in_doubt(self, table_id, t, part):
+        _, maybe, at, _ = self.doubt or (None, None, 0.0, None)
+        return maybe == table_id and t - at < 900 and part * STEPS[-1] < t - at + 90
+
+    def mixed_up(self, table_id, t, part):
+        """`table_id` was due, but its bar (seen from its own side) began when we booked a harvest on the table next to it: so
+        it was this one that was harvested, and the other one is still ripe. Puts that right and says which one that is."""
+        if not self._in_doubt(table_id, t, part):
+            return None
+        booked, _, at, before = self.doubt
+        self.doubt = self.stood = None
+        self.tables[booked] = before
+        self.harvested(table_id, at)
+        return booked
 
     def harvested(self, table_id, t, p=None, facing=None):
         x = self.tables[table_id]
@@ -280,13 +299,16 @@ class RoomTimes:
         x.retry, x.tries, x.blind, x.missing, x.seen = 0.0, 0, 0, 0.0, 0.0
         x.bar = None  # a reading from before this harvest says nothing about what grows now
 
-    def planted_after_all(self, p, facing, signs):
+    def planted_after_all(self, p, facing, signs, now=None):
         """A table that's empty on the Farm page with a ready sign over it (`signs`: where they are in the picture, px from
         the left): from now on it counts like the others. None if every sign may be another table's. (2026-12-24: the bushes
-        were filled in at the wrong table, and the ripe one was left standing all night.)"""
+        were filled in at the wrong table, and the ripe one was left standing all night.) A table of the farm that's due any
+        moment and hangs roughly there is the likelier one: close by, a small error in the position turns it by 15 degrees."""
         for x in signs:
-            (off, i), (second, _) = basemap.sign_over(p, facing, x)[:2]
-            if i + 1 in self.skip and off < 5 and second > off + 8:
+            order = basemap.sign_over(p, facing, x)
+            (off, i), (second, _) = order[:2]
+            due = now is not None and any(o < 30 and k + 1 not in self.skip and self.due_time(k + 1) - now < 90 for o, k in order)
+            if i + 1 in self.skip and off < 5 and second > off + 8 and not due:
                 self.skip = self.skip - {i + 1}
                 t = self.tables[i + 1]
                 t.retry, t.tries, t.blind, t.missing = 0.0, 0, 0, 0.0
@@ -467,6 +489,8 @@ class RoomTimes:
         this one would have been planted, while `table_id` itself was last harvested at another time. Else None.
         (2026-12-21: table 4, harvested 16 s before, was read as table 2, and ripe table 2 was left for an hour.)
         Two harvested in the same round don't count: then it only means this one grows as fast as the other."""
+        if self._in_doubt(table_id, t, part):
+            return self.doubt[0]
         def off(i):
             last = self.tables[i].last
             return abs(last - (t - part * self.grow_time(i))) if last else 1e9

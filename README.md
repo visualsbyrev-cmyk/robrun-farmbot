@@ -46,6 +46,10 @@ minute when that table is ready, whatever Fan, Water Pump or UV Lamp you have. T
 ready next. If it ever can't find your storage, stop the bot, stand right in
 front of it so its prompt shows, and press **Base > Show it my storage**.
 
+**Start from anywhere in your base.** In the yard or in your house (the bedroom where you wake up, the living room, the
+garage) the bot walks to the grow room first and shuts every door behind it. **Walk to grow room** does only that, without
+farming. (Not from inside a trailer: walk out of it first.)
+
 **Safes or nightstands in your house?** Turn on **Base > House safes**. When the grow room's storage **and** the
 bag are full, the bot takes the weed there: two places in the living room, five in the garage. Nothing to record or set up: every house is built the same, so it
 already knows the way. It **closes every door behind it** and checks on screen that it's shut before it moves on
@@ -72,6 +76,11 @@ Telegram's @BotFather, paste its last message into the app, scan a code and pres
 
 Only your own chat is obeyed. The app has to be open and the PC on. To start from your phone, your character has to stand in
 your grow room. The alarm looks at the game's own notice, so it works while the bot is running.
+
+### When you're being raided
+
+As soon as the game says your base is under attack, the bot stays in the farm it's in with the doors shut: it keeps harvesting
+there, but doesn't go to your other farm or your house until there was no new attack for 20 minutes.
 
 ### Good to know
 

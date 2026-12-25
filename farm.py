@@ -56,6 +56,7 @@ STORAGE_MIN_FREE = 3    # the house trip only with the bag full: fewer free slot
 FARM_TRIP = 35          # s before a table in the other farm is ready: set off (31 to 41 s on the first night)
 FARM_STAY = 100         # s: a table in this farm that's ready within this time comes first
 FARM_RETRY = 20 * 60    # s: the other farm couldn't be reached: try again after this
+RAID_STAY = 20 * 60     # s after the game last said "your base is under attack": no door is opened to go outside
 STAND_STILL = 8 * 60    # s: take a step after this long. The game puts a player out of the server 30 min after the last one
 LOOKAHEAD = 3.0         # px: follow_path aims at the path this far ahead instead of stopping at each point
 COUNTS_PER_DEG = 19.4   # mouse counts per degree of camera turn (measured: 700 counts = 36 deg on the minimap/compass)
@@ -151,7 +152,7 @@ class Bot:
     AT_MENU = ("The game isn't in your server any more (it went back to its start menu), so the bot stopped. Join your server "
                "again, walk to your grow room, then press Start farming again.")
     no_map = (0, 0.0)  # pictures in a row without a minimap reading, and when the last good one was
-    attacked = 0.0     # when the game last said that the base is under attack
+    attacked = -math.inf   # when the game last said that the base is under attack
 
     def raid_notice(self, img):
         """Write it down when the game says that the base is under attack: the app shows it, and rings the player's phone."""
@@ -159,6 +160,31 @@ class Bot:
             if time.time() - self.attacked > 30:  # (one notice is in several pictures)
                 print("\n*** YOUR BASE IS UNDER ATTACK ***", flush=True)
             self.attacked = time.time()
+
+    # An open door is the way in for raiders. So while a raid is on the bot stays in the farm it's in, harvests there, and
+    # leaves the other farm and the house alone. If it's outside when the notice comes, it goes on in through the next door.
+    sheltering = False
+
+    def raid_left(self) -> float:
+        """How long the bot still stays inside because of a raid (0: there's none)."""
+        return max(0.0, self.attacked + RAID_STAY - time.time())
+
+    def raid_news(self):
+        left = self.raid_left()
+        if left and not self.sheltering:
+            print(f"  raid: staying inside with the doors shut until {time.strftime('%H:%M', time.localtime(time.time() + left))}")
+        elif self.sheltering and not left:
+            print(f"  raid: no new attack for {RAID_STAY // 60} min, going on as usual")
+        self.sheltering = left > 0
+
+    async def wait_out_raid(self):
+        """Nothing left to do in here (or the way leads outside): wait until it's over."""
+        self.raid_news()
+        while (left := self.raid_left()) > 0:
+            await self.rest(min(10.0, left))
+            await self.stretch()
+            await self.see("_watch")
+        self.raid_news()
 
     async def rest(self, secs):
         """Stand still for `secs`, with an eye on that notice: it's gone again after a few seconds."""
@@ -1794,7 +1820,7 @@ class Bot:
         at = learned.in_building(p, h) or learned.in_building(self.last_pos, self.last_heading)
         if not at:
             return None
-        found = sched.planted_after_all(*at, self.signs)
+        found = sched.planted_after_all(*at, self.signs, time.time())
         if found:
             print(f"  table {found} has ripe plants, although it's empty on the Farm page: going there")
             return found
@@ -2384,7 +2410,7 @@ class Bot:
         learned.use_farm(n)
         x, y = learned.to_building(learned.body(p, h), learned.base_dir())
         print(f"  farm {n}: starting there")
-        if n == 1 and x < 9 and self.storage_route():  # over at the house
+        if n == 1 and x < 9:  # over at the house
             await self.go_home()
         elif y < 7.8 and 10 < x < 37:
             print("  out in the yard: going in through the door")
@@ -2530,6 +2556,8 @@ class Bot:
             raise SystemExit("stopping")
         await self.walk_in_room(a[:2], tol=0.6, max_steps=25)
         await self.level_camera()  # aim level at every door, whatever moved the camera on the way
+        if forward and self.raid_left():  # (forward: away from the grow room. Back in is always right)
+            raise DoorError("leaves the door shut, the base is under attack")
         t0 = time.time()
         if not await self.set_door("open", a[2], key=ka, spot=sa):
             if hotkey.door_open.is_set():  # we pressed at least once: make sure it's shut before giving up
@@ -2580,7 +2608,7 @@ class Bot:
         """Back to the grow room along the storage route from wherever we are on it, through every door
         between here and there (each closed behind us and checked). True when back. at: how many steps of the
         route are behind us, when we know (on a trip); otherwise the position has to tell."""
-        route = self.storage_route()
+        route = self.storage_route() or learned.storage_route()  # (home from the house also with house safes off)
         if not route:
             return False
         await self.face_heading(0)  # compass N in view: the first position can't be the mirrored one
@@ -2596,7 +2624,11 @@ class Bot:
         # house, read as just outside). So with a door close by, first try it as if we're on its far side:
         # that only does anything if its DOOR prompt is in view from there. If it fails, we weren't.
         near = self.door_near(route, p) if at is None else None
-        if near is not None and k <= near:
+        bedroom = learned.bedroom_door() if at is None and learned.in_bedroom(p) else None
+        if bedroom:  # just joined the server: the way starts at the living room's side of that door
+            print("  route: in the bedroom, out through its door first")
+            k = basemap.BEDROOM_JOINS
+        elif near is not None and k <= near:
             try:
                 print("  route: right by a door: trying it from the far side first")
                 await self.cross_door(route[near]["door"], forward=False, key=route[near].get("key", f"door{near}"))
@@ -2608,6 +2640,8 @@ class Bot:
             return await self.return_home()  # no door in between: straight back
         print(f"  route: on the storage route (step {k}), going back through the doors")
         try:
+            if bedroom:
+                await self.cross_door(bedroom, forward=False)
             i = k - 1
             while i >= 0:
                 st = route[i]
@@ -2715,6 +2749,7 @@ class Bot:
         is known), then come back the same way, closing every door behind us. True if the bag's weed all went
         into a safe; trip_note says why not."""
         self.trip_note = None
+        await self.wait_out_raid()
         route = self.storage_route()
         want = [i for i, st in enumerate(route) if "safe" in st and i not in self.storage_full
                 and not learned.slot_empty(st.get("key"))]
@@ -2777,6 +2812,8 @@ class Bot:
         await self.level_camera()
         if self.look_only:
             return failed is None and found > 0
+        if failed is not None and self.raid_left():
+            return await self.storage_trip(first_door_only)  # it came back because of the raid: again when that's over
         self.safe_full = True  # the main safe is still full: no downtime trips to it
         if failed is None and not stored and not first_door_only:
             if found or self.storage_full:
@@ -2920,10 +2957,24 @@ async def main(a):
                     bot.farms = 1  # the way to the other farm is only known from the base's direction
                 if bot.farms == 2:
                     await bot.find_farm()
-                elif bot.storage_route():  # started out on the storage route (a stopped trip): home first
+                elif learned.storage_route():  # started in the house or the yard: home first
                     _, _, _, p0 = await bot.locate()
                     if p0 is not None and not bot.in_room(p0):
                         await bot.go_home()
+                if getattr(a, "walk_home", False):     # "Walk to the grow room": that was all
+                    if learned.base_dir() is None:
+                        raise SystemExit("The bot couldn't tell which way your base faces, so it stayed where it is. Turn your "
+                                         "character so N shows on the compass, then try again.")
+                    for left in (2, 1, 0):  # to the middle of the room, not just to the foot of the stairs
+                        _, _, _, p0 = await bot.locate()
+                        if p0 is not None and math.dist(p0, learned.home()) < 4.5:
+                            break
+                        if left:
+                            await bot.walk_in_room(learned.home(), tol=1.5, max_steps=40)
+                    else:
+                        raise SystemExit("The bot couldn't get to your grow room. Walk the rest yourself, then press Start farming.")
+                    print(f"*** in the grow room{f' of farm {learned.farm()}' if bot.farms > 1 else ''}, every door is shut")
+                    return
                 if getattr(a, "farm_test", False):     # test: to the other farm and back
                     print("farm test:", await bot.change_farm(), await bot.change_farm())
                     return
@@ -2995,7 +3046,11 @@ async def main(a):
                             print(f"  the tables were changed in the app: next one due in ~{s_.seconds_until_next(time.time()) / 60:.0f} min")
                     if bot.leave_now:  # the bag and this farm's storage are full
                         bot.leave_now = False
-                        if not await bot.change_farm():
+                        await bot.wait_out_raid()
+                        while not await bot.change_farm():
+                            if bot.raid_left():  # one began on the way to the door
+                                await bot.wait_out_raid()
+                                continue
                             raise SystemExit("This farm's storage and your bag are full, and the bot couldn't get to your other "
                                              "farm, so it stopped. Empty them and press Start again.")
                         sched, target = scheds[learned.farm()], None
@@ -3004,6 +3059,7 @@ async def main(a):
                     _, d = await bot.see("_check")
                     now = time.time()
                     print(f"[{time.strftime('%H:%M:%S')}] {fmt(d)}")
+                    bot.raid_news()
                     if bot.moved or bot.pos_frame == bot.n and await bot.was_moved(bot.last_pos):
                         bot.moved = False
                         await bot.find_farm()  # (in through the door, if it stands in the yard)
@@ -3126,6 +3182,11 @@ async def main(a):
                                         continue
                                     parts = await bot.read_growth(tid) if res == "not_ready" else None
                                     grown = min(parts) if parts else None
+                                    other = grown is not None and sched.mixed_up(tid, time.time(), grown)
+                                    if other:
+                                        print(f"  table {tid} was the one harvested just before, not table {other}")
+                                        sched.save(sched.path)
+                                        continue
                                 if parts and max(parts) == 1 and await bot.wait_ripe(5):  # ripe, only its menu wasn't read as lit
                                     target = tid
                                     continue
@@ -3172,6 +3233,8 @@ async def main(a):
                                 carrying = False
                         # the other grow farm: over there when a table there is ready, unless one here is about to be
                         away = scheds[3 - learned.farm()].seconds_until_next(now) if bot.farms == 2 and now >= no_farm else math.inf
+                        if bot.raid_left():
+                            away = max(away, bot.raid_left() + FARM_TRIP)
                         if away < FARM_TRIP and wait > FARM_STAY:
                             target = None
                             if await bot.change_farm():
@@ -3336,6 +3399,7 @@ if __name__ == "__main__":
     ap.add_argument("--tour-every", type=float, default=300, help="seconds between table tours when idle")
     ap.add_argument("--grow-room-only", action="store_true", help="Stop when grow room storage fills, ignoring all house routes")
     ap.add_argument("--farms", type=int, choices=(1, 2), default=1, help="2: farm the second grow farm in the compound as well")
+    ap.add_argument("--walk-home", action="store_true", help="walk to the grow room from anywhere in the base, and stop there")
     ap.add_argument("--farm-test", action="store_true", help="test: go to the other grow farm and back")
     ap.add_argument("--no-idle-bank", action="store_true", help="don't deposit into the safe during downtime")
     ap.add_argument("--no-patrol", action="store_true", help="don't walk between tables when no ready icon is in range")

@@ -247,3 +247,12 @@ HOUSE = [
     {"safe": (-11.8, -2.5, 0), "at": (-11.8, -1.5), "out": (0.2, 0), "name": "garage 5"},
 ]
 SLOTS = [s["name"] for s in HOUSE if "safe" in s]
+# Where the player wakes up after joining. Not on the way to the safes, only on the way home from there: "b" is the
+# bedroom's side of its door, "a" the living room's. Measured on the pictures of two such starts on 2026-12-23.
+BEDROOM = {"door": {"a": (-18.7, 6.9, -90), "b": (-21.0, 6.85, 90), "at": (-20.3, 6.75)}, "name": "bedroom door"}
+BEDROOM_JOINS = HOUSE.index({"walk": (-16.9, 6.6)}) + 1   # its door opens to this step of the way
+
+
+def in_bedroom(q):
+    """West of the living room's wall (where the player really stands). The garage is below y = -0.5."""
+    return q[0] < -20.4 and q[1] > 1
