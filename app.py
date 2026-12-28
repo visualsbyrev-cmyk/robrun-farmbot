@@ -20,6 +20,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import netsafe
 import phone
 import runfiles
 
@@ -775,7 +776,7 @@ def check_update():
     try:
         req = ur.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
                          headers={"User-Agent": "RobRunFarmBot-updater", "Accept": "application/vnd.github+json"})
-        with ur.urlopen(req, timeout=15) as r:
+        with netsafe.urlopen(req, timeout=15) as r:
             rel = json.loads(r.read())
         asset = next((a for a in rel.get("assets", []) if a.get("name") == SETUP_NAME), None)
         latest = rel.get("tag_name", "").lstrip("v")
@@ -812,7 +813,7 @@ def install_update():
         dest = os.path.join(tempfile.gettempdir(), f"RobRunFarmBot-Setup-{UPDATE['latest']}.exe")
         h = hashlib.sha256()
         req = ur.Request(UPDATE["url"], headers={"User-Agent": "RobRunFarmBot-updater"})
-        with ur.urlopen(req, timeout=120) as r, open(dest, "wb") as f:
+        with netsafe.urlopen(req, timeout=120) as r, open(dest, "wb") as f:
             while True:
                 b = r.read(1 << 16)
                 if not b:

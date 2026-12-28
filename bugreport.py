@@ -37,12 +37,13 @@ def send(path, version, box=REPORT_BOX):
     """Upload the zip. Returns the report's number; raises if it didn't arrive."""
     import urllib.error
     import urllib.request as ur
+    import netsafe
     agent = {"User-Agent": f"RobRunFarmBot/{version}"}
     with open(path, "rb") as f:
         data = f.read()
     ask = ur.Request(box, json.dumps({"size": len(data), "version": version}).encode(), {**agent, "Content-Type": "application/json"})
     try:
-        with ur.urlopen(ask, timeout=25) as r:
+        with netsafe.urlopen(ask, timeout=25) as r:
             to = json.loads(r.read(20_000))
     except urllib.error.HTTPError as e:
         try:
@@ -55,7 +56,7 @@ def send(path, version, box=REPORT_BOX):
         raise NotSent("the report box gave a strange address")
     put = ur.Request(url, data, {**agent, **{str(k): str(v) for k, v in to.get("headers", {}).items()}}, method="PUT")
     try:
-        with ur.urlopen(put, timeout=180) as r:
+        with netsafe.urlopen(put, timeout=180) as r:
             r.read()
     except urllib.error.HTTPError as e:
         raise NotSent(f"the upload was refused ({e.code})")
