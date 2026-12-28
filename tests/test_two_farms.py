@@ -1,5 +1,7 @@
 """Nights with two grow farms: the second is the same room turned half round, across the yard. The real farm loop runs in
 the pretend base of test_farm_night; walking over the middle of the yard turns the pretend world round as well."""
+import asyncio
+import copy
 import math
 import os
 import shutil
@@ -321,6 +323,116 @@ class TestTwoFarms(unittest.TestCase):
 
 
 del mid, DOORS
+class OneFarmBot(TwoBot):
+    async def check_base(self):
+        self.start_pos = self.reading()[3]
+        return "ok"
+
+
+class TestOnlyTheSecondFarm(TestTwoFarms):
+    """A player's report, 2026-12-24 (1.9.7): their one farm is the second room. With "Two grow farms" off the bot took all of
+    it for outside the grow room and walked into its wall, table after table."""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(fn, "NightBot", OneFarmBot)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def night(self, w, **kw):
+        real = w.harvests
+        w = self.night_(w, **{"picks": ("fan", "pump"), "keep": {"base_dir": w.base}, **kw})
+        self.assertIs(w.harvests, real)
+        self.assertEqual(w.left_open, [], self.said[-3000:])
+        self.assertFalse(any(w.open.values()) or any(w.other["open"].values()), self.said[-3000:])
+        return w
+
+    def only_second(self, d=280, at=(17.6, 15.4), **kw):
+        w = TwoFarms(d, at, **{"grow": 44.5 * MIN, "hours": 3, "tables2": (1, 2, 3, 4, 5, 6), "start": 2, **kw})
+        w.jammed = {1}  # (the other one isn't theirs: its door stays shut)
+        return w
+
+    def test_a_night(self):
+        for seed, (d, at) in enumerate(((280, (17.6, 15.4)), (95, (15.5, 12.3)), (20, (20.9, 12.2)))):
+            w = self.night(self.only_second(d, at, seed=seed))
+            self.assertEqual(self.why, "morning", self.said[-3000:])
+            self.assertIn("in the second grow room of the compound", self.said)
+            self.assertNotIn("outside the grow room", self.said)
+            self.assertGreater(len(w.harvests), 0.8 * 6 * (3 * 60 / 44.5 - 1), self.said[-3000:])
+            self.assertEqual((w.no, w.crossed), (2, []))
+            self.assertGreater(w.stored, 0)
+            self.assertEqual(self.left["timers_of"], 2)
+
+    def test_read_at_the_start(self):
+        """The real reading at Start, with the numbers of that report: their base faces 280 degrees, they stood at (15, 26).
+        One reading in five is mirrored (a misread heading). In the first farm nothing more is looked at."""
+        for at, want in (((15.0, 26.0), 2), (learned._turned(learned.ROOM, -279.95), 1)):
+            back = copy.deepcopy(learned._D)
+            bot, looks, n = farm.Bot.__new__(farm.Bot), [], [0]
+            bot.grow_room_only = True
+
+            async def see(tag):
+                n[0] += 1
+                return "img", {}
+
+            async def turn(c):
+                pass
+
+            async def locate():
+                looks.append(1)
+                return "img", {}, 0.0, at
+            bot.see, bot.turn, bot.locate = see, turn, locate
+
+            def position(img, h, o, exact):
+                return (-at[0], -at[1]) if n[0] == 3 else (at[0] + n[0] / 10, at[1] - n[0] / 10)
+            try:
+                learned._D.clear()
+                with mock.patch.multiple(farm, compass_heading=lambda img: 10.0, SCHED_PATH=os.path.join(self.tmp, "none")), \
+                        mock.patch.multiple(farm.minimap, outline=lambda img, any_size: (0, 0, 89.95, *learned.OUTLINE), position=position), \
+                        mock.patch.object(learned, "_save", lambda: None):
+                    self.assertEqual(asyncio.run(bot.check_base()), "ok")
+                    self.assertAlmostEqual(learned.base_dir(), 279.95, 1)
+                    asyncio.run(bot.only_farm())
+                self.assertEqual((learned.farm(), len(looks)), (want, 2 if want == 2 else 0))
+                self.assertTrue(learned.in_grow_room(at))
+            finally:
+                learned.use_farm(1)
+                learned._D.clear()
+                learned._D.update(back)
+
+    def test_house_safes_on(self):
+        """The way to the house starts in the other farm: this one's storage and the bag, then it stops and says so."""
+        w = self.night(self.only_second(room2=3, seed=4, hours=8), grow_room_only=False)
+        self.assertIn("the weed stays in this room's storage", self.said)
+        self.assertIn("Your safe is full and so is your bag", self.why)
+        self.assertEqual((w.no, w.crossed, w.trips), (2, [], []))
+
+    def test_the_first_farm_as_before(self):
+        w = self.night(TwoFarms(280, (17.6, 15.4), grow=44.5 * MIN, hours=2, seed=3))
+        self.assertEqual(self.why, "morning", self.said[-3000:])
+        self.assertNotIn("second grow room", self.said)
+        self.assertEqual((w.no, w.crossed), (1, []))
+        self.assertGreater(len(w.harvests), 6)
+
+    def test_walk_to_the_grow_room(self):
+        w = self.night(self.only_second(seed=2), walk_home=True)
+        self.assertIn("in the grow room, every door is shut", self.said)
+        self.assertEqual((w.no, w.crossed, w.trips, w.harvests), (2, [], [], []))
+
+    def test_the_other_farms_times_are_put_aside(self):
+        saved = '{"version": 2, "tables": {"3": {"harvests": [%f]}}}'
+        w = self.only_second(seed=1, hours=1)
+        self.night(w, saved=saved % (w.t - 60))
+        self.assertIn("harvested at 0 of them before", self.said)
+        w = self.only_second(seed=1, hours=1)
+        self.night(w, saved=saved % (w.t - 60), keep={"base_dir": w.base, "timers_of": 2})
+        self.assertIn("harvested at 1 of them before", self.said)
+
+
+for _t in [t for t in dir(TestTwoFarms) if t.startswith("test_") and t not in vars(TestOnlyTheSecondFarm)]:
+    setattr(TestOnlyTheSecondFarm, _t, None)  # (those are about both farms)
+
+
 class RaidBot(TwoBot):
     """The game says "your base is under attack" at the times in w.raids (s after the start)."""
     async def see(self, tag="", **kw):

@@ -11,6 +11,7 @@ import asyncio
 import json
 import math
 import os
+import statistics
 import threading
 import time
 
@@ -316,7 +317,6 @@ class Bot:
         """Measure this player's mouse sensitivity with the HUD compass: turn a known amount and read how
         many degrees it turned. Everything the bot does with the camera is then scaled to match (the
         reference is the sensitivity it was tuned at: 19.4 counts per degree). Takes a few seconds."""
-        import statistics
         self.sens = 1.0
         h0 = None
         for _ in range(6):  # find the "N" on the compass
@@ -1506,6 +1506,8 @@ class Bot:
             else:
                 await self.turn(int(90 * COUNTS_PER_DEG))
         what, text = learned.check_base(reads)
+        at = [r[4] for r in reads if r[4] is not None]
+        self.start_pos = (statistics.median(p[0] for p in at), statistics.median(p[1] for p in at)) if at else None
         if what == "new":
             try:
                 for old in (SCHED_PATH, SCHED_PATH2):  # the old tables' spots and times
@@ -2402,6 +2404,28 @@ class Bot:
         self.moved = True
         return True
 
+    start_pos = None  # where the character stood at Start (check_base)
+
+    async def only_farm(self):
+        """At Start with one farm: it's the one the character stands in. 2026-12-24, a player: theirs is the second one, and
+        with "Two grow farms" off the bot took all of it for outside the grow room and kept walking into its wall."""
+        p = self.start_pos  # (nothing more to do in the first one)
+        for look in range(3):  # (a misread heading gives a place somewhere else: look again, turned a little)
+            if look:
+                await self.turn(int(25 * COUNTS_PER_DEG))
+                _, _, _, p = await self.locate()
+            if learned.farm_at(p) != 2:
+                return
+            learned.use_farm(2)
+            inside = learned.in_grow_room(p)
+            learned.use_farm(1)
+            if not inside:
+                return
+        learned.use_farm(2)
+        print("  farm: your character is in the second grow room of the compound, farming that one")
+        if not self.grow_room_only:
+            print("  farm: the way to the house starts in the other one, so the weed stays in this room's storage")
+
     async def find_farm(self):
         """At Start: which farm are we in? Out in the yard (a stopped trip): in through the nearer door."""
         _, _, h, p = await self.locate()
@@ -2963,7 +2987,9 @@ async def main(a):
                     bot.farms = 1  # the way to the other farm is only known from the base's direction
                 if bot.farms == 2:
                     await bot.find_farm()
-                elif learned.storage_route():  # started in the house or the yard: home first
+                else:
+                    await bot.only_farm()
+                if bot.farms == 1 and learned.storage_route():  # started in the house or the yard: home first
                     _, _, _, p0 = await bot.locate()
                     if p0 is not None and not bot.in_room(p0):
                         await bot.go_home()
@@ -3013,14 +3039,18 @@ async def main(a):
                 # opposite facing" is the table across the aisle, not a misread
                 scheds, picks = {}, {}  # one timetable per farm
                 if room:
-                    for n in range(1, bot.farms + 1):
-                        path = SCHED_PATH if n == 1 else SCHED_PATH2
-                        s_ = scheds[n] = roomtimes.RoomTimes.load(path, learned.in_building if n == 1 else None)
+                    # with one farm, "Farm 1" in the app is the one we're in, whichever of the two that is
+                    if learned.timers_of(1 if bot.farms == 2 else learned.farm()) and os.path.exists(SCHED_PATH):
+                        os.replace(SCHED_PATH, SCHED_PATH + ".bak")  # (the times of the other farm's tables)
+                    for n in (1, 2) if bot.farms == 2 else (learned.farm(),):
+                        second = bot.farms == 2 and n == 2
+                        path = SCHED_PATH2 if second else SCHED_PATH
+                        s_ = scheds[n] = roomtimes.RoomTimes.load(path, None if second else learned.in_building)
                         s_.path = path
                         # the bushes and upgrades picked on the app's Farm page
-                        picks[n] = farmsetup.Watch(farmsetup.PATH if n == 1 else farmsetup.PATH2)
+                        picks[n] = farmsetup.Watch(farmsetup.PATH2 if second else farmsetup.PATH)
                         s_.plan(picks[n].changed())
-                        if n == 2:
+                        if second:
                             s_.skip = farmsetup.to_skip(s_, farmsetup.PATH2)
                         known = sum(1 for t in s_.tables.values() if t.harvests)
                         print(f"  {f'farm {n}, ' if bot.farms > 1 else ''}tables: {6 - len(s_.skip)} places, harvested at {known} of them before, "
@@ -3046,7 +3076,7 @@ async def main(a):
                         changed = picks[n].changed()
                         if changed is not None:
                             s_.plan(changed)
-                            if n == 2:
+                            if s_.path == SCHED_PATH2:
                                 s_.skip = farmsetup.to_skip(s_, farmsetup.PATH2)
                             s_.save(s_.path)
                             print(f"  the tables were changed in the app: next one due in ~{s_.seconds_until_next(time.time()) / 60:.0f} min")

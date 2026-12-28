@@ -130,6 +130,15 @@ def farm_at(p):
     return min((math.hypot(x - ROOM[0], y - ROOM[1]), 1), (math.hypot(TURN[0] - x - ROOM[0], TURN[1] - y - ROOM[1]), 2))[1]
 
 
+def timers_of(n):
+    """From now on schedule.json is about farm n. True: until now it was about the other one."""
+    was = _D.get("timers_of", 1)
+    if was != n:
+        _D["timers_of"] = n
+        _save()
+    return was != n
+
+
 def _turned(p, deg):
     r = math.radians(deg)
     return p[0] * math.cos(r) - p[1] * math.sin(r), p[0] * math.sin(r) + p[1] * math.cos(r)
@@ -254,7 +263,7 @@ def check_base(reads):
     if _spoiled(d):
         for key in ("tables", "safe_samples", "safe_routes", "storage_route", "prompt_spots", "angle_samples", "wh_samples"):
             n += len(_D.pop(key, []))
-    for key, fits in (("tables", lambda v: in_grow_room(v)), ("safe_samples", lambda v: _grow_side(v[:2], d)),
+    for key, fits in (("tables", lambda v: in_grow_room(v)), ("safe_samples", lambda v: _grow_side(v[:2], d) and farm_at(v[:2]) == 1),
                       ("safe_routes", lambda v: all(_grow_side(q, d) for q in v))):
         if key in _D:
             keep = [v for v in _D[key] if fits(v)]
